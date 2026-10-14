@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\SubscriptionAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -27,17 +28,17 @@ class AuthController extends Controller
             abort(422, 'Invalid email or password.');
         }
 
-return $this->session($r, $u);
+        return $this->session($r, $u);
     }
 
     private function session(Request $r, User $u, int $status = 200)
     {
         if ($r->input('client') === 'mobile') {
-            return response()->json(['user' => $u, 'token' => $u->createToken('mobile', ['*'], now()->addDays(30))->plainTextToken], $status);
+            return response()->json(['user' => $u->toArray() + ['entitlement' => app(SubscriptionAccess::class)->snapshot($u)], 'token' => $u->createToken('mobile', ['*'], now()->addDays(30))->plainTextToken], $status);
         }Auth::guard('web')->login($u);
         $r->session()->regenerate();
 
-        return response()->json(['user' => $u], $status);
+        return response()->json(['user' => $u->toArray() + ['entitlement' => app(SubscriptionAccess::class)->snapshot($u)]], $status);
     }
 
     public function logout(Request $r)
@@ -51,12 +52,12 @@ return $this->session($r, $u);
             $r->session()->regenerateToken();
         }
 
-return response()->noContent();
+        return response()->noContent();
     }
 
     public function me(Request $r)
     {
-        return $r->user();
+        return $r->user()->toArray() + ['entitlement' => app(SubscriptionAccess::class)->snapshot($r->user())];
     }
 
     public function update(Request $r)
@@ -64,6 +65,6 @@ return response()->noContent();
         $data = $r->validate(['name' => 'sometimes|string|max:100', 'locale' => 'sometimes|string|max:20', 'ai_consent' => 'sometimes|boolean']);
         $r->user()->forceFill($data)->save();
 
-        return $r->user();
+        return $r->user()->toArray() + ['entitlement' => app(SubscriptionAccess::class)->snapshot($r->user())];
     }
 }

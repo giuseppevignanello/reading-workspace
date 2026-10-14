@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\RequireSubscription;
 use App\Http\Middleware\TenantContext;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
@@ -17,7 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
-        $middleware->alias(['tenant' => TenantContext::class]);
+        $middleware->alias(['tenant' => TenantContext::class, 'premium' => RequireSubscription::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->report(function (QueryException $exception) {

@@ -1,5 +1,8 @@
 # Architecture
 
+The approved tier boundary is [free local mobile](features/local-first.md) versus [subscribed cloud/web](features/subscriptions.md). Accounts alone do not grant cloud access. [Migration](features/local-cloud-migration.md) documents UUID snapshots, exact files/passages, atomic acknowledgement, conflicts and limits. The [tier decision](decisions/003-local-free-cloud-subscription.md) supersedes earlier account-required/cache-only assumptions.
+
+
 ```mermaid
 flowchart LR
  Web[React web / session cookie] --> API[Laravel API]
@@ -29,3 +32,11 @@ Library requests paginate 50 source metadata records; readers load content on de
 Mobile caches are separated by user ID; access tokens live in platform secure storage. SQLite relies on platform device/file encryption rather than custom end-to-end encryption. Background scheduling is controlled by Android/iOS and is best effort. The native share extension has no broad browser-history or file permissions.
 
 Paid billing, browser extensions, multi-source AI, semantic retrieval, collaboration, EPUB imports, OCR, and advanced PDF coordinates are outside this implementation. Preserve adapters and contracts when adding them; do not imply an unsupported format is readable.
+
+## Tier and migration components
+
+Free device path: UI → WorkspaceRepository → LocalStore/LocalContent. The backend client is disabled; article fetches contact only the original site. Files are stored/read locally and the store billing SDK is not configured. No infrastructure or external AI tokens are consumed by these operations.
+
+Explicit subscription path: web Stripe Checkout or native RevenueCat → verified BillingController → SubscriptionAccess. Premium middleware gates cloud data/search/sync/migration/AI; extraction jobs also verify access. Accounts and entitlements are independent.
+
+Upgrade path: stable local UUID identities → immutable manifest/record/file hashes → owner-scoped staging → atomic WorkspaceMigration import → complete acknowledgement → atomic SQLite ID/file/relation mapping → synced mode. Cloud versions prevent overwrites; leases disable transport at expiry. The bounded P0 uploader is designed for safe retries; larger streaming imports and automated conflict merging require further implementation before broad-scale acceptance.

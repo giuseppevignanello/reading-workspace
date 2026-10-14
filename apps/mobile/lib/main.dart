@@ -9,11 +9,15 @@ import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'package:workmanager/workmanager.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:pdfrx/pdfrx.dart';
+import 'package:sqflite/sqflite.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'data/api.dart';
 import 'data/store.dart';
 import 'data/repository.dart';
+import 'data/local_content.dart';
+import 'data/billing.dart';
+import 'multi_source_ai.dart';
 
 const secure = FlutterSecureStorage();
 @pragma('vm:entry-point')
@@ -23,9 +27,19 @@ void backgroundSync() {
     final identity = await secure.read(key: 'user');
     if (token == null || identity == null) return true;
     final user = jsonDecode(identity);
-    final store = await LocalStore.open(user['id']);
+    final databasePath = await secure.read(key: 'active_database');
+    final store = await LocalStore.open(
+      databasePath == null && user != null ? user!['id'] : 0,
+      databasePath: databasePath,
+    );
     final api = WorkspaceApi()..token = token;
     final repo = WorkspaceRepository(api, store);
+    await repo.restoreMode();
+    if (!repo.cloudActive) {
+      await store.db.close();
+      api.client.close();
+      return true;
+    }
     try {
       await repo.sync();
       return repo.syncError == null;
@@ -38,9 +52,6 @@ void backgroundSync() {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (!kDebugMode && !WorkspaceApi.base.startsWith('https://')) {
-    throw StateError('Release builds require an HTTPS API_BASE_URL');
-  }
   await Workmanager().initialize(backgroundSync);
   runApp(const ReadingApp());
 }
@@ -119,10 +130,21 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     sharedUrl = await secure.read(key: 'pending_share');
     final token = await secure.read(key: 'token');
     final identity = await secure.read(key: 'user');
-    if (token != null && identity != null) {
-      api.token = token;
-      await signedIn(jsonDecode(identity), persist: false);
-    }
+    api.token = token;
+    user = identity == null ? null : jsonDecode(identity);
+    final databasePath = await secure.read(key: 'active_database');
+    repo = WorkspaceRepository(
+      api,
+      await LocalStore.open(
+        databasePath == null && user != null ? user!['id'] : 0,
+        databasePath: databasePath,
+      ),
+      content: localContent(),
+    );
+    await repo!.restoreMode();
+    await refresh();
+    if (repo!.cloudActive) unawaited(sync());
+    if (sharedUrl != null) await saveShared();
     if (mounted) setState(() => loading = false);
   }
 
@@ -149,40 +171,173 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       if (mounted) {
         setState(() => tab = 1);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Link saved. It will sync when online.'),
-          ),
+          const SnackBar(content: Text('Link saved on this device.')),
         );
       }
       unawaited(sync());
     });
   }
 
+  LocalContent localContent() => LocalContent(
+    pdfText: (bytes) async {
+      await pdfrxFlutterInitialize();
+      final pdf = await PdfDocument.openData(bytes);
+      final passages = <Map<String, dynamic>>[];
+      try {
+        for (final page in pdf.pages) {
+          final text = await page.loadText();
+          passages.add({
+            'id': 'page${page.pageNumber}',
+            'type': 'p',
+            'page': page.pageNumber,
+            'text': text?.fullText ?? '',
+          });
+        }
+      } finally {
+        await pdf.dispose();
+      }
+      return passages;
+    },
+  );
   Future<void> signedIn(
     Map<String, dynamic> identity, {
     bool persist = true,
   }) async {
     user = identity;
     if (persist) await secure.write(key: 'user', value: jsonEncode(identity));
-    repo = WorkspaceRepository(api, await LocalStore.open(identity['id']));
-    await refresh();
-    if (Platform.isAndroid) {
+    if (identity['entitlement']?['active'] != true) {
+      await subscribe(identity);
+      identity = Map<String, dynamic>.from(await api.call('me'));
+      user = identity;
+    }
+    if (persist) await secure.write(key: 'user', value: jsonEncode(identity));
+    final previous = await secure.read(
+      key: 'account_database_${identity['id']}',
+    );
+    if (previous != null && previous != repo!.store.db.path) {
+      if ((await repo!.store.all('documents')).isNotEmpty ||
+          (await repo!.store.all('notes')).isNotEmpty) {
+        throw StateError(
+          'An earlier local workspace exists for this account. Export this workspace before returning to it.',
+        );
+      }
+      await repo!.store.db.close();
+      repo = WorkspaceRepository(
+        api,
+        await LocalStore.open(0, databasePath: previous),
+        content: localContent(),
+      );
+      await repo!.restoreMode();
+    }
+    await secure.write(
+      key: 'account_database_${identity['id']}',
+      value: repo!.store.db.path,
+    );
+    await secure.write(key: 'active_database', value: repo!.store.db.path);
+    await repo!.upgrade(
+      identity['id'],
+      Map<String, dynamic>.from(identity['entitlement'] ?? {}),
+    );
+    if (Platform.isAndroid || Platform.isIOS) {
       await Workmanager().registerPeriodicTask(
-        'reading-sync',
+        Platform.isIOS ? 'com.readingworkspace.mobile.sync' : 'reading-sync',
         'reading-sync',
         frequency: const Duration(minutes: 15),
         constraints: Constraints(networkType: NetworkType.connected),
       );
     }
-    if (Platform.isIOS) {
-      await Workmanager().registerPeriodicTask(
-        'com.readingworkspace.mobile.sync',
-        'reading-sync',
-        frequency: const Duration(minutes: 15),
+    await sync();
+  }
+
+  Future<void> subscribe(Map<String, dynamic> identity) async {
+    final billing = StoreBilling();
+    final offers = await billing.offers(identity['id']);
+    if (!mounted) return;
+    final purchased = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cloud sync & AI subscription'),
+        content: const Text(
+          'Free local reading remains available forever. Choose a store subscription to enable cloud sync and AI. The store confirms the price, trial and renewal terms before purchase.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep local mode'),
+          ),
+          TextButton(
+            onPressed: () async {
+              try {
+                await billing.restore(identity['id']);
+                if (ctx.mounted) Navigator.pop(ctx, true);
+              } catch (e) {
+                if (ctx.mounted) {
+                  ScaffoldMessenger.of(ctx)
+                      .showSnackBar(SnackBar(content: Text(e.toString())));
+                }
+              }
+            },
+            child: const Text('Restore purchases'),
+          ),
+          ...offers.map(
+            (package) => TextButton(
+              onPressed: () async {
+                try {
+                  await billing.purchase(package);
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } catch (e) {
+                  if (ctx.mounted) {
+                    ScaffoldMessenger.of(ctx)
+                        .showSnackBar(SnackBar(content: Text(e.toString())));
+                  }
+                }
+              },
+              child: Text(
+                '${package.storeProduct.title} · ${package.storeProduct.priceString}',
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (purchased != true) {
+      throw StateError('Your workspace remains in free local mode.');
+    }
+    final access = Map<String, dynamic>.from(
+      await api.call('billing/mobile/refresh', method: 'POST'),
+    );
+    if (access['active'] != true) {
+      throw StateError(
+        'The subscription is awaiting store verification. Your content remains local; retry upgrade after verification.',
       );
     }
-    unawaited(sync());
-    if (sharedUrl != null) await saveShared();
+  }
+
+  Future<void> upgrade() async {
+    api.backendEnabled = true;
+    try {
+      if (user != null) {
+        final identity = Map<String, dynamic>.from(await api.call('me'));
+        await signedIn(identity);
+        return;
+      }
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => Login(
+            api: api,
+            onLogin: (identity) async {
+              await signedIn(identity);
+              if (mounted) Navigator.pop(context);
+            },
+          ),
+        ),
+      );
+    } finally {
+      api.backendEnabled = repo?.cloudActive ?? false;
+      await refresh();
+    }
   }
 
   Future<void> refresh() async {
@@ -220,22 +375,26 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
   Future<void> logout() async {
     try {
-      await api.call('auth/logout', method: 'POST');
+      if (api.backendEnabled) await api.call('auth/logout', method: 'POST');
     } catch (_) {}
     await Workmanager().cancelAll();
     await secure.delete(key: 'token');
     await secure.delete(key: 'user');
     await repo?.store.db.close();
     api.token = null;
-    if (mounted) {
-      setState(() {
-        user = null;
-        repo = null;
-        docs = [];
-        notes = [];
-        collections = [];
-      });
-    }
+    await secure.delete(key: 'active_database');
+    api.backendEnabled = false;
+    user = null;
+    // Preserve the account cache and create a separate anonymous workspace.
+    final freshPath =
+        '${await getDatabasesPath()}/reading_local_${DateTime.now().microsecondsSinceEpoch}.db';
+    repo = WorkspaceRepository(
+      api,
+      await LocalStore.open(0, databasePath: freshPath),
+      content: localContent(),
+    );
+    await secure.write(key: 'active_database', value: freshPath);
+    await refresh();
   }
 
   Future<void> addLink() async {
@@ -278,9 +437,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                       .toList(),
                   onChanged: (v) => setDialog(() => collection = v),
                 ),
-                const Text(
-                  'Saved locally first. Extraction runs after synchronization.',
-                ),
+                const Text('Saved and processed on this device.'),
               ],
             ),
           ),
@@ -324,14 +481,15 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   Future<void> importFile() async {
     final result = await FilePicker.pickFile(
       type: FileType.custom,
-      allowedExtensions: ['pdf', 'txt'],
+      allowedExtensions: ['pdf', 'epub', 'txt'],
     );
     final path = result?.path;
     if (path == null) return;
     await act(() async {
-      final doc = Map<String, dynamic>.from(await api.upload(path));
-      await repo!.store.put('documents', doc);
-      await repo!.store.file(doc['id'], await File(path).readAsBytes());
+      await repo!.importLocal(
+        await File(path).readAsBytes(),
+        path.split(Platform.pathSeparator).last,
+      );
       await refresh();
     });
   }
@@ -460,15 +618,6 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     if (loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    if (user == null) {
-      return Login(
-        api: api,
-        onLogin: (identity) async {
-          await signedIn(identity);
-          if (mounted) setState(() => loading = false);
-        },
-      );
-    }
     final labels = ['Home', 'Inbox', 'Search', 'AI', 'Library'];
     return Scaffold(
       appBar: AppBar(
@@ -477,7 +626,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
           IconButton(
             onPressed: busy ? null : importFile,
             icon: const Icon(Icons.upload_file),
-            tooltip: 'Import PDF or text',
+            tooltip: 'Import PDF, EPUB or text',
           ),
           IconButton(
             onPressed: () => Navigator.push(
@@ -510,7 +659,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
               ),
             if (tab == 0) ...[
               Text(
-                'Welcome back, ${user!['name']}.',
+                'Welcome back, ${user?['name'] ?? 'reader'}.',
                 style: Theme.of(context).textTheme.headlineMedium,
               ),
               const SizedBox(height: 20),
@@ -590,19 +739,15 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                 ),
               ),
             ],
-            if (tab == 3) ...[
-              const Text(
-                'Choose a source to ask questions or generate a summary with traceable citations.',
-              ),
-              documentList(
-                docs
-                    .where(
-                      (d) =>
-                          ['ready', 'partial'].contains(d['extraction_status']),
-                    )
-                    .toList(),
+            if (tab == 3 && !repo!.cloudActive) ...[
+              const Text('AI and cloud sync require an active subscription.'),
+              FilledButton(
+                onPressed: () => act(upgrade),
+                child: const Text('Upgrade or resume subscription'),
               ),
             ],
+            if (tab == 3 && repo!.cloudActive)
+              MultiSourceAi(repo: repo!, documents: docs, onOpen: openDoc),
             if (tab == 4) ...[
               Text(
                 'All saved sources',
@@ -692,89 +837,123 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              24,
-              24,
-              24,
-              MediaQuery.viewInsetsOf(ctx).bottom + 24,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Privacy & account',
-                  style: Theme.of(ctx).textTheme.titleLarge,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                repo!.cloudActive ? 'Cloud subscription' : 'Free · local only',
+                style: Theme.of(ctx).textTheme.titleLarge,
+              ),
+              Text(
+                repo!.cloudActive
+                    ? 'Premium access ends ${repo!.entitlement?.endsAt}. Cloud recovery lasts 90 days after expiry.'
+                    : 'Your reading, files and notes are stored on this device. No account is needed.',
+              ),
+              TextButton(
+                onPressed: () async {
+                  final bytes = await repo!.store.exportArchive();
+                  await FilePicker.saveFile(
+                    dialogTitle: 'Export local workspace',
+                    fileName: 'reading-workspace.zip',
+                    bytes: bytes,
+                  );
+                },
+                child: const Text('Export local data and original files'),
+              ),
+              if (!repo!.cloudActive)
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    act(upgrade);
+                  },
+                  child: const Text('Upgrade / resume cloud migration'),
                 ),
-                const Text(
-                  'Private server-side processing with encrypted storage. This service is not end-to-end encrypted.',
-                ),
+              if (repo!.cloudActive) ...[
                 SwitchListTile(
                   title: const Text('Allow AI processing'),
                   subtitle: const Text(
-                    'Send selected passages to the configured provider only when I request AI.',
+                    'Send requested passages to the AI provider.',
                   ),
-                  value: user!['ai_consent'] == true,
-                  onChanged: (v) async {
-                    try {
-                      user = Map<String, dynamic>.from(
-                        await api.call(
-                          'me',
-                          method: 'PATCH',
-                          body: {'ai_consent': v},
-                        ),
-                      );
-                      await secure.write(key: 'user', value: jsonEncode(user));
-                      setSheet(() {});
-                    } catch (e) {
-                      if (ctx.mounted) {
-                        ScaffoldMessenger.of(
-                          ctx,
-                        ).showSnackBar(SnackBar(content: Text(e.toString())));
-                      }
+                  value: user?['ai_consent'] == true,
+                  onChanged: (value) async {
+                    final identity = Map<String, dynamic>.from(
+                      await api.call(
+                        'me',
+                        method: 'PATCH',
+                        body: {'ai_consent': value},
+                      ),
+                    );
+                    user = identity;
+                    await secure.write(
+                      key: 'user',
+                      value: jsonEncode(identity),
+                    );
+                    if (ctx.mounted) {
+                      Navigator.pop(ctx);
+                      settings();
                     }
                   },
                 ),
                 TextButton(
                   onPressed: () async {
-                    try {
-                      final data = await api.call('export');
-                      await FilePicker.saveFile(
-                        dialogTitle: 'Export your workspace',
-                        fileName: 'reading-workspace.json',
-                        bytes: Uint8List.fromList(
-                          utf8.encode(jsonEncode(data)),
-                        ),
-                      );
-                    } catch (e) {
-                      if (ctx.mounted) {
-                        ScaffoldMessenger.of(
-                          ctx,
-                        ).showSnackBar(SnackBar(content: Text(e.toString())));
-                      }
+                    final access = Map<String, dynamic>.from(
+                      await api.call('subscription'),
+                    );
+                    var url = access['manage_url'];
+                    if (access['provider'] == 'stripe') {
+                      url = (await api.call(
+                        'billing/portal',
+                        method: 'POST',
+                      ))['url'];
                     }
+                    if (access['provider'] == 'revenuecat') {
+                      url = await StoreBilling().managementUrl(user!['id']);
+                    }
+                    if (url != null) {
+                      await launchUrl(
+                        Uri.parse(url),
+                        mode: LaunchMode.externalApplication,
+                      );
+                    } else {
+                      await api.call('subscription/cancel', method: 'POST');
+                    }
+                    if (ctx.mounted) Navigator.pop(ctx);
                   },
-                  child: const Text('Export my data'),
+                  child: const Text('Manage / cancel renewal'),
                 ),
+              ],
+              if (user != null)
                 TextButton(
                   onPressed: () {
                     Navigator.pop(ctx);
-                    deleteAccount();
+                    act(() async {
+                      await repo!.localOnly();
+                      await Workmanager().cancelAll();
+                    });
                   },
-                  child: const Text('Delete account'),
+                  child: const Text('Use local mode'),
                 ),
+              if (user != null)
                 TextButton(
                   onPressed: () {
                     Navigator.pop(ctx);
                     act(logout);
                   },
-                  child: const Text('Sign out'),
+                  child: const Text('Sign out · keep account cache'),
                 ),
-              ],
-            ),
+              if (user != null && repo!.cloudActive)
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    deleteAccount();
+                  },
+                  child: const Text('Delete cloud account'),
+                ),
+            ],
           ),
         ),
       ),
@@ -1096,7 +1275,9 @@ class _SourceReaderState extends State<SourceReader> {
       }
     }
     final progress = await widget.repo.store.get('reading_progress', doc['id']);
-    final passage = progress?['position_data_json']?['passage_id'];
+    final passage =
+        widget.document['open_passage_id'] ??
+        progress?['position_data_json']?['passage_id'];
     if (passage != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final ctx = keys[passage]?.currentContext;
@@ -1196,11 +1377,15 @@ class _SourceReaderState extends State<SourceReader> {
                 ),
                 TextButton(
                   onPressed: () => act(() async {
-                    await widget.repo.api.call(
-                      'documents/${doc['id']}/retry-extraction',
-                      method: 'POST',
-                    );
-                    await widget.repo.sync();
+                    if (widget.repo.cloudActive && doc['id'] > 0) {
+                      await widget.repo.api.call(
+                        'documents/${doc['id']}/retry-extraction',
+                        method: 'POST',
+                      );
+                      await widget.repo.sync();
+                    } else {
+                      await widget.repo.retryLocal(doc);
+                    }
                   }),
                   child: const Text('Retry extraction'),
                 ),
@@ -1335,32 +1520,37 @@ class _SourceReaderState extends State<SourceReader> {
             }),
             child: const Text('Save note'),
           ),
-          const Divider(height: 40),
-          Text(
-            'Ask this source',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const Text(
-            'AI sends selected passages to the configured provider. Consent is managed in Settings.',
-          ),
-          TextButton(
-            onPressed: () => ask(summary: true),
-            child: const Text('Summarize source'),
-          ),
-          TextField(
-            controller: question,
-            maxLines: 2,
-            decoration: const InputDecoration(hintText: 'Ask a question…'),
-          ),
-          FilledButton(onPressed: busy ? null : ask, child: const Text('Ask')),
-          if (answer != null) ...[
-            SelectableText(answer!['message']['content']),
-            ...(answer!['message']['citations'] as List).map(
-              (c) => TextButton(
-                onPressed: () => jump(c['source_locator_json']['passage_id']),
-                child: Text(c['quoted_text']),
-              ),
+          if (widget.repo.cloudActive) ...[
+            const Divider(height: 40),
+            Text(
+              'Ask this source',
+              style: Theme.of(context).textTheme.titleLarge,
             ),
+            const Text(
+              'AI sends selected passages to the configured provider. Consent is managed in Settings.',
+            ),
+            TextButton(
+              onPressed: () => ask(summary: true),
+              child: const Text('Summarize source'),
+            ),
+            TextField(
+              controller: question,
+              maxLines: 2,
+              decoration: const InputDecoration(hintText: 'Ask a question…'),
+            ),
+            FilledButton(
+              onPressed: busy ? null : ask,
+              child: const Text('Ask'),
+            ),
+            if (answer != null) ...[
+              SelectableText(answer!['message']['content']),
+              ...(answer!['message']['citations'] as List).map(
+                (c) => TextButton(
+                  onPressed: () => jump(c['source_locator_json']['passage_id']),
+                  child: Text(c['quoted_text']),
+                ),
+              ),
+            ],
           ],
         ],
       ),
@@ -1461,6 +1651,9 @@ class _SourceReaderState extends State<SourceReader> {
 
   Future<void> ask({bool summary = false}) async {
     await act(() async {
+      if (!widget.repo.cloudActive) {
+        throw StateError('An active subscription is required for AI.');
+      }
       if (!summary && question.text.trim().isEmpty) return;
       final response = await widget.repo.api.call(
         'ai/${summary ? 'summarize' : 'ask'}',

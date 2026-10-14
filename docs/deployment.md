@@ -1,5 +1,8 @@
 # Deployment, backup, and operations
 
+The approved tier boundary is [free local mobile](features/local-first.md) versus [subscribed cloud/web](features/subscriptions.md). Accounts alone do not grant cloud access. [Migration](features/local-cloud-migration.md) documents UUID snapshots, exact files/passages, atomic acknowledgement, conflicts and limits. The [tier decision](decisions/003-local-free-cloud-subscription.md) supersedes earlier account-required/cache-only assumptions.
+
+
 ## Runtime topology
 
 Deploy the React build behind HTTPS with `/api` and `/sanctum` on the same origin routed to Laravel. Use PHP-FPM behind a production web server, not `artisan serve`. Run extraction workers separately with `queue:work --tries=3 --timeout=60`; supervise/restart them after deployments. Use PostgreSQL, private object storage, and shared session/cache/queue storage for horizontally scaled API nodes. Laravel migrations are committed; migration jobs use a separate role.
@@ -34,3 +37,9 @@ For the local Docker service, `docker compose exec -T postgres pg_dump -U readin
 P0 keeps document/note/highlight/collection/tag tombstones for synchronization. Account deletion physically removes active relational content and file objects; encrypted backups expire under the operator's published retention window. Adopt a documented log/backup/metric retention policy before launch. Object versioning and backup recovery must not inadvertently re-expose deleted accounts. Large exports should become queued/streamed rather than raising synchronous memory limits indefinitely.
 
 Billing is disabled; pricing remains a product hypothesis. Enabling paid subscriptions requires a separately configured provider, verified webhook signatures, idempotent entitlement changes, refunds/cancellation behavior, and release documentation. No payment account or price is fabricated.
+
+## Subscription retention operations
+
+`php artisan subscriptions:purge` is a dry run. Configure notices, backup expiry and recovery, review eligibility, then opt in to `--execute` only under the documented 90-day inactive-content policy. No destructive scheduler is enabled by source installation. The command rechecks entitlements under owner locks, removes private originals/staging directories and cloud records, and retains accounts/subscription history. Never delete device SQLite files as part of cloud cancellation. Re-subscription restarts the lifecycle.
+
+Stripe webhook/customer portal and RevenueCat store setup are release gates; see [billing setup](features/subscriptions.md). The queue must restart after changes; entitlement checks run before extraction. Expired queued sources can be retried after renewal. Provider failures do not grant access.

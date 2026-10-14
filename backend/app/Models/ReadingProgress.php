@@ -14,6 +14,6 @@ class ReadingProgress extends Model
 
     protected function casts(): array
     {
-        return ['position_data_json' => 'array'];
+        return ['metadata_json' => 'array', 'position_data_json' => 'array'];
     }
 }

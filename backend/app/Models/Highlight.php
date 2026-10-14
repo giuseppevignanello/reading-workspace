@@ -17,6 +17,6 @@ class Highlight extends Model
 
     protected function casts(): array
     {
-        return ['locator_json' => 'array'];
+        return ['metadata_json' => 'array', 'locator_json' => 'array'];
     }
 }

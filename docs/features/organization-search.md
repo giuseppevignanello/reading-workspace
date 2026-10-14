@@ -2,6 +2,8 @@
 
 ## User behavior
 
+Free mobile stores and processes this feature locally without an account or backend call. Cloud/web access requires an active subscription; see [local-first](local-first.md), [subscriptions](subscriptions.md) and [migration](local-cloud-migration.md). Local export includes originals and annotations; cancellation never deletes device content.
+
 Create collections/tags, assign them to sources, filter the library, and search source text and annotations. Web supports reading-state filtering and library sort/pagination; mobile has local search and offline collection creation/assignment.
 
 ## Contracts and implementation

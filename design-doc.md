@@ -1,5 +1,8 @@
 # **Reading Workspace**
 
+> Approved architecture update (2026-10-14): mobile is free forever, anonymous and entirely local (SQLite, on-device extraction, PDF/EPUB/TXT, annotations, organization, search and local export). Free mode makes no backend/AI/telemetry calls. Web requires login and an active paid/trial/promotional subscription. Account creation alone grants no cloud access. Upgrade uses a resumable complete-snapshot migration before enabling sync. Cancellation preserves paid-period access, then returns mobile to local mode; cloud recovery retention is 90 days. Billing: Stripe web, RevenueCat native. This supersedes conflicting account-required/cache-only assumptions below. See [tier decision](docs/decisions/003-local-free-cloud-subscription.md), [migration](docs/features/local-cloud-migration.md) and [implementation status](docs/status.md).
+
+
 ## **Product Design Document**
 
 **Version:** 2.0  

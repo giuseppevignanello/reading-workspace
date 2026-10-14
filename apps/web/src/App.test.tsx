@@ -49,6 +49,7 @@ describe("Reading workspace", () => {
             name: "Reader",
             email: "reader@example.com",
             ai_consent: false,
+            entitlement:{active:true,ends_at:"2099-01-01T00:00:00Z"},
           }),
         );
       if (path.endsWith("/captures")) {
@@ -84,6 +85,13 @@ describe("Reading workspace", () => {
     );
     expect(await screen.findByText("queued")).toBeInTheDocument();
     expect(documents).toHaveLength(1);
+  });
+  it("keeps unpaid accounts out of the workspace without loading sources",async()=>{
+    const fetchMock=vi.fn(async()=>new Response(JSON.stringify({id:1,name:"Reader",email:"reader@example.com",entitlement:{active:false,ends_at:null}})));
+    vi.stubGlobal("fetch",fetchMock);render(<App/>);
+    await screen.findByRole("heading",{name:"Cloud workspace requires a subscription"});
+    expect(fetchMock.mock.calls).toHaveLength(1);
+    expect(screen.queryByText("YOUR WORKSPACE")).not.toBeInTheDocument();
   });
   it("preserves Unicode offsets when rendering a highlight", () => {
     const h = {
@@ -131,13 +139,13 @@ describe("Reading workspace", () => {
           account = "B";
           return new Response(
             JSON.stringify({
-              user: { id: 2, name: "Reader B", email: "b@example.com" },
+              user: { id: 2, name: "Reader B", email: "b@example.com",entitlement:{active:true,ends_at:"2099-01-01T00:00:00Z"} },
             }),
           );
         }
         if (url.endsWith("/me"))
           return new Response(
-            JSON.stringify({ id: 1, name: "Reader A", email: "a@example.com" }),
+            JSON.stringify({ id: 1, name: "Reader A", email: "a@example.com",entitlement:{active:true,ends_at:"2099-01-01T00:00:00Z"} }),
           );
         if (url.endsWith("/documents/7/progress"))
           return new Response(

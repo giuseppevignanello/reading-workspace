@@ -2,7 +2,7 @@
 
 ## User behavior
 
-After consent and provider setup, ask about one readable source or request a summary. Answers include citations that open actual source passages, and insufficient-evidence responses are distinguished. Conversation history and derived assistant messages retain model/time/token provenance.
+With an active subscription, consent and provider setup, ask about one readable source or up to ten selected sources, or request a summary. AI is unavailable in free local mode. Answers include citations that open actual source passages, and insufficient-evidence responses are distinguished. Conversation history and derived assistant messages retain model/time/token provenance.
 
 ## Contracts and implementation
 
@@ -12,10 +12,10 @@ Detailed payloads and errors: [API reference](../api.md). Shared decisions: [arc
 
 ## Validation
 
-Consent/configuration gates, valid answer/citation/usage tests, fabricated-quote rejection. Provider responses are mocked; no remote provider claim is made.
+Consent/configuration gates, valid answer/citation/usage tests, fabricated-quote rejection, multi-source citation mapping and cross-owner denial before provider calls. Provider responses are mocked; no remote provider claim is made.
 
 ## Limitations and future changes
 
-A configured provider and suitable retention/training terms are required. No fake model answers or live AI keys are supplied. Citation validation cannot prove all semantic claims; users verify interpretations. Multi-source AI, embeddings, automatic stale-summary invalidation, paid entitlements, and richer history UI are future work.
+A configured provider and suitable retention/training terms are required. No fake model answers or live AI keys are supplied. Citation validation cannot prove all semantic claims; users verify interpretations. Embeddings, automatic stale-summary invalidation and richer history UI are future work. Multi-source retrieval and subscription gates are implemented. Provider context IDs prefix source IDs and validated citations are translated back to original document/passage/hash locators. Source sets cannot change within a conversation; changing selection starts a new conversation.
 
 When extending this feature, preserve ownership, source provenance, and durable retry/conflict behavior; update this document and the relevant tests with the new contract.

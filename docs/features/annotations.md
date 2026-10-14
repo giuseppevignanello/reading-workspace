@@ -2,6 +2,8 @@
 
 ## User behavior
 
+Free mobile stores and processes this feature locally without an account or backend call. Cloud/web access requires an active subscription; see [local-first](local-first.md), [subscriptions](subscriptions.md) and [migration](local-cloud-migration.md). Local export includes originals and annotations; cancellation never deletes device content.
+
 Create standalone/source-linked notes; edit notes without silently discarding a concurrent draft. Select text within one passage to highlight it; add a passage note. Open a saved highlight or AI citation at its source.
 
 ## Contracts and implementation

@@ -7,6 +7,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:mobile/data/api.dart';
 import 'package:mobile/data/store.dart';
 import 'package:mobile/data/repository.dart';
+import 'package:mobile/data/mode.dart';
+import 'package:mobile/data/local_content.dart';
 
 void main() {
   late LocalStore store;
@@ -20,6 +22,36 @@ void main() {
   tearDown(() async {
     await store.db.close();
   });
+  WorkspaceRepository premium(WorkspaceApi api) {
+    api.backendEnabled = true;
+    return WorkspaceRepository(api, store)
+      ..mode = WorkspaceMode.synced
+      ..entitlement = CloudEntitlement(
+        verifiedActive: true,
+        endsAt: DateTime.now().add(const Duration(days: 1)),
+      );
+  }
+
+  Future<void> legacy(
+    String type,
+    String entity,
+    Map<String, dynamic> record,
+    Map<String, dynamic> payload,
+  ) async {
+    await store.stage(entity, record, {
+      'id': '$type-${record['id']}',
+      'type': type,
+      'entity': entity,
+      'local_id': record['id'],
+      'payload': jsonEncode(payload),
+      'created_at': 1,
+    });
+  }
+
+  Map<String, dynamic> access() => {
+    'active': true,
+    'ends_at': DateTime.now().add(const Duration(days: 1)).toIso8601String(),
+  };
   Map<String, dynamic> snapshot({
     List<Map<String, dynamic>> documents = const [],
     List<Map<String, dynamic>> notes = const [],
@@ -36,18 +68,24 @@ void main() {
     final api = WorkspaceApi(
       client: MockClient((_) async => throw Exception('offline')),
     );
-    final repo = WorkspaceRepository(api, store);
+    final repo = WorkspaceRepository(
+      api,
+      store,
+      content: LocalContent(
+        sourceClient: MockClient((_) async => throw Exception('offline')),
+      ),
+    );
     final doc = await repo.capture('https://example.com/article');
-    expect(doc['extraction_status'], 'queued');
+    expect(doc['extraction_status'], 'failed');
     expect((await store.all('documents')).length, 1);
-    expect((await store.pending()).length, 1);
+    expect(await store.pending(), isEmpty);
     await repo.sync();
-    expect((await store.pending()).length, 1);
+    expect(await store.pending(), isEmpty);
     expect(
       (await store.all('documents')).single['original_url'],
       'https://example.com/article',
     );
-    expect(repo.syncError, isNotNull);
+    expect(repo.syncError, isNull);
   });
   test(
     'record and operation staging roll back together on database error',
@@ -89,6 +127,9 @@ void main() {
     final calls = <Map<String, dynamic>>[];
     final api = WorkspaceApi(
       client: MockClient((request) async {
+        if (request.url.path.endsWith('/subscription')) {
+          return http.Response(jsonEncode(access()), 200);
+        }
         if (request.method == 'GET') {
           return http.Response(
             jsonEncode(snapshot(documents: docs, notes: notes)),
@@ -124,9 +165,17 @@ void main() {
         );
       }),
     );
-    final repo = WorkspaceRepository(api, store);
-    final local = await repo.capture('https://example.com/a');
-    await repo.createNote('Offline idea', documentId: local['id']);
+    final repo = premium(api);
+    final local = {'id': -1, 'title': 'Saved', 'version': 1};
+    await legacy('capture', 'documents', local, {
+      'url': 'https://example.com/a',
+    });
+    await legacy(
+      'create_note',
+      'notes',
+      {'id': -2, 'body': 'Offline idea', 'document_id': -1, 'version': 1},
+      {'body': 'Offline idea', 'document_id': -1},
+    );
     await repo.sync();
     expect(await store.pending(), isEmpty);
     expect((await store.all('documents')).single['id'], 10);
@@ -139,7 +188,9 @@ void main() {
       final server = {'id': 1, 'body': 'Server edit', 'version': 2};
       final api = WorkspaceApi(
         client: MockClient(
-          (request) async => request.method == 'GET'
+          (request) async => request.url.path.endsWith('/subscription')
+              ? http.Response(jsonEncode(access()), 200)
+              : request.method == 'GET'
               ? http.Response(jsonEncode(snapshot(notes: [server])), 200)
               : http.Response(
                   jsonEncode({'message': 'Conflict', 'current': server}),
@@ -147,13 +198,14 @@ void main() {
                 ),
         ),
       );
-      final repo = WorkspaceRepository(api, store);
+      final repo = premium(api);
       await store.put('notes', {'id': 1, 'body': 'Original', 'version': 1});
-      await repo.updateNote({
-        'id': 1,
-        'body': 'Original',
-        'version': 1,
-      }, 'My pending draft');
+      await legacy(
+        'update_note',
+        'notes',
+        {'id': 1, 'body': 'My pending draft', 'version': 2},
+        {'entity_id': 1, 'version': 1, 'body': 'My pending draft'},
+      );
       await repo.sync();
       final pending = (await store.pending()).single;
       expect(jsonDecode(pending['payload'])['body'], 'My pending draft');
@@ -165,6 +217,9 @@ void main() {
     final ids = <String>[];
     final api = WorkspaceApi(
       client: MockClient((request) async {
+        if (request.url.path.endsWith('/subscription')) {
+          return http.Response(jsonEncode(access()), 200);
+        }
         if (request.method == 'GET') {
           return http.Response(jsonEncode(snapshot()), 200);
         }
@@ -172,8 +227,13 @@ void main() {
         throw Exception('temporary');
       }),
     );
-    final repo = WorkspaceRepository(api, store);
-    await repo.createNote('Keep this');
+    final repo = premium(api);
+    await legacy(
+      'create_note',
+      'notes',
+      {'id': -1, 'body': 'Keep this', 'version': 1},
+      {'body': 'Keep this'},
+    );
     await repo.sync();
     await repo.sync();
     expect(ids.length, 2);
@@ -184,6 +244,9 @@ void main() {
     bool fail = true;
     final api = WorkspaceApi(
       client: MockClient((request) async {
+        if (request.url.path.endsWith('/subscription')) {
+          return http.Response(jsonEncode(access()), 200);
+        }
         if (request.url.queryParameters['page'] == '2' && fail) {
           throw Exception('interrupted second page');
         }
@@ -202,17 +265,14 @@ void main() {
         );
       }),
     );
-    final repo = WorkspaceRepository(api, store);
+    final repo = premium(api);
     await repo.sync();
-    expect(await store.db.query('metadata'), isEmpty);
+    expect(await store.meta('sync_cursor'), isNull);
     expect((await store.all('notes')).length, 1);
     fail = false;
     await repo.sync();
     expect((await store.all('notes')).length, 2);
-    expect(
-      (await store.db.query('metadata')).single['value'],
-      '2026-10-14T12:00:00Z',
-    );
+    expect(await store.meta('sync_cursor'), '2026-10-14T12:00:00Z');
   });
   test(
     'incoming deletion removes cached source and local search result',
@@ -223,19 +283,21 @@ void main() {
       });
       final api = WorkspaceApi(
         client: MockClient(
-          (request) async => http.Response(
-            jsonEncode(
-              snapshot(
-                documents: [
-                  {'id': 1, 'deleted_at': '2026-10-14T12:00:00Z'},
-                ],
-              ),
-            ),
-            200,
-          ),
+          (request) async => request.url.path.endsWith('/subscription')
+              ? http.Response(jsonEncode(access()), 200)
+              : http.Response(
+                  jsonEncode(
+                    snapshot(
+                      documents: [
+                        {'id': 1, 'deleted_at': '2026-10-14T12:00:00Z'},
+                      ],
+                    ),
+                  ),
+                  200,
+                ),
         ),
       );
-      await WorkspaceRepository(api, store).sync();
+      await premium(api).sync();
       expect(await store.get('documents', 1), isNull);
       expect(await store.search('Deleted'), isEmpty);
     },

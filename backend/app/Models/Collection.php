@@ -17,6 +17,6 @@ class Collection extends Model
 
     protected function casts(): array
     {
-        return [];
+        return ['metadata_json' => 'array'];
     }
 }

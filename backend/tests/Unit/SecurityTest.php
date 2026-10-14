@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Services\ArticleExtractor;
+use App\Services\EpubExtractor;
 use App\Services\GroundedAi;
 use App\Services\SafeUrl;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -61,5 +62,31 @@ class SecurityTest extends TestCase
                 $this->assertSame('ambiguous_ip_literal', $exception->getMessage());
             }
         }
+    }
+
+    public function test_epub_spine_order_and_script_removal_preserve_source_text(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'epub-test-');
+        $zip = new \ZipArchive;
+        $zip->open($path, \ZipArchive::OVERWRITE);
+        $zip->addFromString('META-INF/container.xml', '<container><rootfile full-path="OPS/book.opf"/></container>');
+        $zip->addFromString('OPS/book.opf', '<package><title>Local book</title><manifest><item id="a" href="a.xhtml"/><item id="b" href="b.xhtml"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>');
+        $zip->addFromString('OPS/a.xhtml', '<p>First file</p>');
+        $zip->addFromString('OPS/b.xhtml', '<p>First in spine</p><script>stealSecrets()</script>');
+        $zip->close();
+        try {
+            $result = app(EpubExtractor::class)->extract(file_get_contents($path));
+        } finally {
+            unlink($path);
+        }
+        $this->assertSame('First in spine', $result['passages'][0]['text']);
+        $this->assertSame('First file', $result['passages'][1]['text']);
+        $this->assertStringNotContainsString('stealSecrets', $result['extracted_text']);
+    }
+
+    public function test_invalid_epub_is_rejected(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        app(EpubExtractor::class)->extract('This is not a ZIP archive');
     }
 }

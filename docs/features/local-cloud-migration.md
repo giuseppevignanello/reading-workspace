@@ -1,0 +1,27 @@
+# Local workspace migration and reconciliation
+
+## User behavior
+
+Choose Upgrade, log in/register and activate or restore a subscription. The app verifies server access before uploading anything. It retains the entire local database and original files during upload. Reading/export remain available; normal editing is paused while a migration is pending. Settings → Upgrade/resume retries the saved snapshot. Settings → Use local mode restores local editing if migration cannot continue.
+
+The app activates synced mode only after complete server acknowledgement and one atomic SQLite mapping transaction. Interruptions, mismatched hashes, missing files, expired subscriptions or version conflicts preserve local content. A conflict exposes the current cloud version and retains the upload snapshot; it never silently overwrites either draft. The dedicated conflict-merge UI for snapshot migrations is not yet implemented. Export the local version before resolving a cloud conflict; the legacy operation outbox retains its existing review UI.
+
+Cancellation leaves cached data usable locally. Local edits can be reconciled when a subscription becomes active again. The workspace is bound to the first cloud account; a different account cannot upload that workspace. Sign-out retains the account cache and creates a separate anonymous database. Returning to an account can reopen its stored cache when the current anonymous workspace is empty. If both have content, export the current workspace and sign out before reopening the older account cache; automatic merging of two local databases is not implemented.
+
+## Contracts
+
+Stable workspace UUID and per-record UUIDs are independent of SQLite/server integer IDs. An immutable persisted migration snapshot contains a UUID batch ID, original local JSON, exact upload JSON, payload SHA-256 and optional original-file SHA-256/size. Relationships are expressed through local UUIDs. The server stores full record snapshots for unknown metadata preservation and does not re-extract text. Source passages/hashes and original binaries survive migration; stale annotations are preserved with `metadata_json.locator_stale`.
+
+1. `POST /migrations`: `{id, workspace_id, manifest:[{entity,local_id,payload_hash,file_hash?,file_size?}]}`. Entity is documents/notes/highlights/reading_progress/collections/tags. Returns received record/file hashes and status. Same batch must use the same manifest.
+2. `POST /migrations/{id}/records`: `{records:[{entity,local_id,payload_json}]}`; hash checks use exact UTF-8 bytes, without cross-language JSON canonicalization. Client chunks 25 records; API accepts at most 50.
+3. `POST /migrations/{id}/files/{localId}`: original bytes as multipart `file`, verified against manifest. Encrypted at rest using the existing server storage scheme.
+4. `POST /migrations/{id}/complete`: validates every record and required file; imports all entities/relationships in one tenant transaction; returns `{status, workspace_id, mappings, records}`. Empty workspaces are valid. Missing relations or conflicts roll back the entire import. Repeated completion returns the prior acknowledgement.
+5. Client checks every mapping, checks the complete local record set and original bytes have not changed since snapshot creation, atomically applies authoritative records/IDs/relations/file keys and preserves stable UUIDs. Clears the snapshot only after acknowledgement and sets mode to synced.
+
+`GET /migrations/{id}` retrieves status. Every route requires owner authentication and active subscription. Limits: 20,000 manifest records, 20 MiB per original, 4 million characters per uploaded JSON record, 2 million extracted-text characters per document. Beyond these bounds the snapshot remains local; chunked large-library orchestration is future work.
+
+Existing owned cloud records carry remote_id/cloud_version. Changed local records require that cloud_version still matches. Unchanged cloud records use current server data rather than overwriting remote edits. Name collisions preserve separate groups with a UUID suffix; original names remain in metadata. A later batch prunes completed staging rows from the same workspace; referenced original files remain in private storage. Operational orphan-file cleanup must retain any referenced binaries and should be validated before automation.
+
+## Validation and limitations
+
+Backend tests cover subscription/owner isolation, exact files/passages, notes/highlights/progress relationships, incomplete imports, atomic rollback, idempotent completion, hash rejection and version conflicts. SQLite tests cover stable identities, retries with the same batch, relationship remapping, empty upgrades, incomplete acknowledgements and concurrent local edits. Native process-kill/device/large-library acceptance remains required. Migration has a bounded snapshot implementation; it is not a streaming, unlimited-library uploader.

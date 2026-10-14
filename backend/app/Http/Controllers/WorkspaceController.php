@@ -10,6 +10,7 @@ use App\Models\Document;
 use App\Models\Highlight;
 use App\Models\Note;
 use App\Models\ReadingProgress;
+use App\Models\Subscription;
 use App\Models\SyncOperation;
 use App\Models\Tag;
 use App\Models\User;
@@ -125,14 +126,14 @@ class WorkspaceController extends Controller
         $r->validate(['file' => 'required|file|max:'.config('workspace.max_file_kb'), 'title' => 'nullable|string|max:255']);
         $f = $r->file('file');
         $mime = $f->getMimeType();
-        abort_unless(in_array($mime, ['application/pdf', 'text/plain']), 422, 'Supported uploads: PDF and UTF-8 TXT.');
+        abort_unless(in_array($mime, ['application/pdf', 'text/plain', 'application/epub+zip']), 422, 'Supported uploads: PDF, EPUB and UTF-8 TXT.');
         $bytes = file_get_contents($f->getRealPath());
         if ($mime === 'text/plain') {
             abort_unless(mb_check_encoding($bytes, 'UTF-8'), 422, 'Text must be UTF-8.');
         }
         $key = $r->user()->id.'/'.Str::uuid().'.enc';
         Storage::disk(config('workspace.storage_disk'))->put($key, Crypt::encryptString($bytes));
-        $doc = Document::create(['user_id' => $r->user()->id, 'type' => $mime === 'application/pdf' ? 'pdf' : 'text', 'title' => $r->input('title') ?: mb_substr($f->getClientOriginalName(), 0, 255), 'mime_type' => $mime, 'file_storage_key' => $key, 'captured_at' => now(), 'extraction_status' => 'queued']);
+        $doc = Document::create(['user_id' => $r->user()->id, 'type' => $mime === 'application/pdf' ? 'pdf' : ($mime === 'application/epub+zip' ? 'epub' : 'text'), 'title' => $r->input('title') ?: mb_substr($f->getClientOriginalName(), 0, 255), 'mime_type' => $mime, 'file_storage_key' => $key, 'captured_at' => now(), 'extraction_status' => 'queued']);
         ExtractDocument::dispatch($doc->id, $doc->user_id)->afterCommit();
 
         return response()->json($doc, 202);
@@ -143,7 +144,7 @@ class WorkspaceController extends Controller
         $d = $this->own($r, Document::class, $id);
         abort_unless($d->file_storage_key, 404);
 
-        return response(Crypt::decryptString(Storage::disk(config('workspace.storage_disk'))->get($d->file_storage_key)), 200, ['Content-Type' => $d->mime_type, 'Content-Disposition' => 'inline; filename="document.'.($d->type === 'pdf' ? 'pdf' : 'txt').'"', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
+        return response(Crypt::decryptString(Storage::disk(config('workspace.storage_disk'))->get($d->file_storage_key)), 200, ['Content-Type' => $d->mime_type, 'Content-Disposition' => 'inline; filename="document.'.($d->type === 'epub' ? 'epub' : ($d->type === 'pdf' ? 'pdf' : 'txt')).'"', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     public function updateDocument(Request $r, $id)
@@ -407,10 +408,14 @@ class WorkspaceController extends Controller
     {
         $r->validate(['password' => 'required|string']);
         abort_unless(Hash::check($r->input('password'), $r->user()->password), 422, 'Incorrect password.');
+        $renewing = Subscription::where('user_id', $r->user()->id)->whereIn('provider', ['stripe', 'revenuecat'])->whereIn('status', ['active', 'trialing', 'past_due'])->where('cancel_at_period_end', false)->exists();
+        abort_if($renewing, 409, 'Cancel the subscription through its provider before deleting the account.');
         $keys = Document::withTrashed()->where('user_id', $r->user()->id)->whereNotNull('file_storage_key')->pluck('file_storage_key');
         foreach ($keys as $key) {
             Storage::disk(config('workspace.storage_disk'))->delete($key);
-        }DB::table('usage_metrics')->where('pseudonym', hash_hmac('sha256', now()->format('Y-m').':'.$r->user()->id, config('app.key')))->delete();
+        }
+        Storage::disk(config('workspace.storage_disk'))->deleteDirectory('migrations/'.$r->user()->id);
+        DB::table('usage_metrics')->where('pseudonym', hash_hmac('sha256', now()->format('Y-m').':'.$r->user()->id, config('app.key')))->delete();
         $r->user()->tokens()->delete();
         $uid = $r->user()->id;
         $r->user()->delete();

@@ -1,5 +1,8 @@
 # Development setup
 
+The approved tier boundary is [free local mobile](features/local-first.md) versus [subscribed cloud/web](features/subscriptions.md). Accounts alone do not grant cloud access. [Migration](features/local-cloud-migration.md) documents UUID snapshots, exact files/passages, atomic acknowledgement, conflicts and limits. The [tier decision](decisions/003-local-free-cloud-subscription.md) supersedes earlier account-required/cache-only assumptions.
+
+
 ## Prerequisites
 
 PHP 8.3+ with PDO PostgreSQL/SQLite, cURL, DOM, mbstring, and OpenSSL; Composer; Node compatible with Vite 8; Docker; Flutter stable. Dependencies are locked in Composer/npm/Dart lockfiles. This workspace was checked with Flutter 3.47.7 and Dart 3.13.5; use a version compatible with `apps/mobile/pubspec.yaml` and its locked packages.
@@ -72,3 +75,9 @@ The installed environment has no Android SDK and no full Xcode. Native compilati
 AI is disabled by default. To enable a compatible provider, set `AI_ENABLED=true`, `AI_PROVIDER=openai-compatible`, `AI_BASE_URL` ending at its API root (for example an operator-selected `/v1` endpoint), `AI_API_KEY`, and `AI_MODEL`. Set `AI_POLICY_APPROVED=true` only after verifying provider retention/training terms. Users must also opt into AI in Settings. HTTPS is required outside local/test environments. No remote provider account is created by setup.
 
 Local files use Laravel's private local disk and application encryption. S3 is available through `WORKSPACE_STORAGE_DISK=s3` and Laravel's AWS configuration. Production storage encryption and access restrictions must be configured on the storage service itself.
+
+## Subscription development and provider setup
+
+Apply migrations, then explicitly grant the demo account: `php artisan subscriptions:grant reader@workspace.test --days=30 --kind=trial` from `backend`. A grant is a local development entitlement and never charges anything. Remove/expire the grant to exercise the web subscription screen. Do not grant automatically during demo creation or signup.
+
+Live Stripe/RevenueCat secrets, products, webhooks, public mobile SDK keys and sandbox acceptance are documented in [subscriptions](features/subscriptions.md). Free mobile builds can start without API configuration; premium release transport requires HTTPS. Native SDK dependencies are bundled/locked, but Android SDK/full Xcode remain prerequisites for native build acceptance.

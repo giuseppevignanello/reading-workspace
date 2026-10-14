@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
+import 'package:uuid/uuid.dart';
+
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as path;
 
@@ -9,9 +12,23 @@ class LocalStore {
   LocalStore(this.db);
   static Future<LocalStore> open(int userId, {String? databasePath}) async {
     final database = await openDatabase(
-      databasePath ?? path.join(await getDatabasesPath(), 'reading_$userId.db'),
-      version: 1,
+      databasePath ??
+          path.join(
+            await getDatabasesPath(),
+            userId == 0 ? 'reading_local.db' : 'reading_$userId.db',
+          ),
+      version: 2,
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute(
+            'CREATE TABLE identities (entity TEXT,id INTEGER,uuid TEXT NOT NULL UNIQUE, PRIMARY KEY(entity,id))',
+          );
+        }
+      },
       onCreate: (db, version) async {
+        await db.execute(
+          'CREATE TABLE identities (entity TEXT,id INTEGER,uuid TEXT NOT NULL UNIQUE, PRIMARY KEY(entity,id))',
+        );
         await db.execute(
           'CREATE TABLE records (entity TEXT, id INTEGER, payload TEXT NOT NULL, PRIMARY KEY(entity,id))',
         );
@@ -47,6 +64,11 @@ class LocalStore {
     int? key,
   }) async {
     final id = key ?? value['id'] as int;
+    await tx.insert('identities', {
+      'entity': entity,
+      'id': id,
+      'uuid': const Uuid().v4(),
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
     await tx.delete(
       'search_index',
       where: 'record_key=?',
@@ -159,5 +181,71 @@ class LocalStore {
       whereArgs: [id],
     );
     return rows.isEmpty ? null : rows.first['bytes'] as Uint8List;
+  }
+
+  Future<String> identity(String entity, int id) async {
+    await db.insert('identities', {
+      'entity': entity,
+      'id': id,
+      'uuid': const Uuid().v4(),
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    return (await db.query(
+          'identities',
+          where: 'entity=? AND id=?',
+          whereArgs: [entity, id],
+        )).single['uuid']
+        as String;
+  }
+
+  Future<String?> meta(String key) async {
+    final rows = await db.query('metadata', where: 'key=?', whereArgs: [key]);
+    return rows.isEmpty ? null : rows.single['value'] as String?;
+  }
+
+  Future<void> setMeta(String key, String? value) async {
+    if (value == null) {
+      await db.delete('metadata', where: 'key=?', whereArgs: [key]);
+    } else {
+      await db.insert('metadata', {
+        'key': key,
+        'value': value,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+  }
+
+  Future<String> workspaceId() async {
+    final existing = await meta('workspace_id');
+    if (existing != null) return existing;
+    final uuid = const Uuid().v4();
+    await setMeta('workspace_id', uuid);
+    return uuid;
+  }
+
+  Future<Uint8List> exportArchive() async {
+    final archive = Archive();
+    final payload = <String, dynamic>{
+      'format': 'reading-workspace-local-v1',
+      'exported_at': DateTime.now().toUtc().toIso8601String(),
+      'workspace_id': await workspaceId(),
+    };
+    for (final entity in [
+      'documents',
+      'notes',
+      'highlights',
+      'reading_progress',
+      'collections',
+      'tags',
+    ]) {
+      payload[entity] = await all(entity);
+    }
+    for (final row in await db.query('files')) {
+      final bytes = row['bytes'] as Uint8List;
+      archive.addFile(
+        ArchiveFile('files/${row['document_id']}.bin', bytes.length, bytes),
+      );
+    }
+    final json = utf8.encode(jsonEncode(payload));
+    archive.addFile(ArchiveFile('workspace.json', json.length, json));
+    return Uint8List.fromList(ZipEncoder().encode(archive));
   }
 }

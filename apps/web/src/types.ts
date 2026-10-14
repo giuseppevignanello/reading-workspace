@@ -46,7 +46,9 @@ export type Highlight = {
   color: string;
   version: number;
 };
+export type Entitlement = {active:boolean; provider?:string; checkout_available?:boolean; ends_at:string|null; kind:string|null; cancel_at_period_end:boolean; retention_ends_at:string|null; manage_url:string|null};
 export type User = {
+  entitlement: Entitlement;
   id: number;
   name: string;
   email: string;

@@ -6,6 +6,7 @@ use App\Jobs\ExtractDocument;
 use App\Models\Collection;
 use App\Models\Document;
 use App\Models\Note;
+use App\Models\Subscription;
 use App\Models\User;
 use App\Services\ArticleExtractor;
 use App\Services\SafeUrl;
@@ -24,6 +25,7 @@ class WorkspaceTest extends TestCase
     private function user(): User
     {
         $u = User::factory()->create();
+        Subscription::factory()->create(['user_id' => $u->id]);
         $this->actingAs($u, 'sanctum');
 
         return $u;

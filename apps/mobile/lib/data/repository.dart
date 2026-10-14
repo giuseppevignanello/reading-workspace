@@ -1,32 +1,179 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:uuid/uuid.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'store.dart';
 import 'api.dart';
+import 'mode.dart';
+import 'local_content.dart';
+import 'migration.dart';
 
 class WorkspaceRepository {
   final WorkspaceApi api;
   final LocalStore store;
   bool syncing = false;
   String? syncError;
-  WorkspaceRepository(this.api, this.store);
+  WorkspaceMode mode = WorkspaceMode.local;
+  CloudEntitlement? entitlement;
+  final LocalContent content;
+  WorkspaceRepository(this.api, this.store, {LocalContent? content})
+    : content = content ?? LocalContent();
+  bool get cloudActive {
+    if (mode == WorkspaceMode.local || entitlement?.active != true) {
+      api.backendEnabled = false;
+      if (entitlement?.active != true) mode = WorkspaceMode.local;
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> restoreMode() async {
+    final saved = await store.meta('entitlement');
+    entitlement = saved == null
+        ? null
+        : CloudEntitlement.fromJson(jsonDecode(saved));
+    mode = WorkspaceMode.values.byName(await store.meta('mode') ?? 'local');
+    if (entitlement?.active != true) mode = WorkspaceMode.local;
+    api.backendEnabled = cloudActive;
+  }
+
+  Future<void> localOnly() async {
+    mode = WorkspaceMode.local;
+    api.backendEnabled = false;
+    await store.setMeta('mode', 'local');
+  }
+
+  void editable() {
+    cloudActive;
+    if (mode == WorkspaceMode.migrating) {
+      throw StateError(
+        'Migration is pending. Resume it or return to local mode before editing.',
+      );
+    }
+  }
+
+  Future<void> upgrade(int userId, Map<String, dynamic> access) async {
+    final bound = await store.meta('cloud_user_id');
+    if (bound != null && bound != '$userId') {
+      throw StateError(
+        'This workspace belongs to another account. Sign out before using a different account.',
+      );
+    }
+    entitlement = CloudEntitlement.fromJson(access);
+    if (entitlement?.active != true) {
+      await localOnly();
+      throw StateError(
+        'An active subscription is required. Your local data is unchanged.',
+      );
+    }
+    await store.setMeta('entitlement', jsonEncode(entitlement!.toJson()));
+    await store.setMeta('cloud_user_id', '$userId');
+    mode = WorkspaceMode.migrating;
+    api.backendEnabled = true;
+    await store.setMeta('mode', 'migrating');
+    await WorkspaceMigrator(this).run();
+  }
+
+  Future<Map<String, dynamic>> importLocal(
+    Uint8List bytes,
+    String filename,
+  ) async {
+    editable();
+    await invalidateSnapshot();
+    if (bytes.length > 20 * 1024 * 1024) {
+      throw const FormatException('Files must be at most 20 MiB.');
+    }
+    if (!RegExp(
+      r'\.(pdf|epub|txt)$',
+      caseSensitive: false,
+    ).hasMatch(filename)) {
+      throw const FormatException('Unsupported local file type.');
+    }
+    final id = temporaryId();
+    final record = <String, dynamic>{
+      'id': id,
+      'title': filename,
+      'type': filename.toLowerCase().endsWith('.pdf')
+          ? 'pdf'
+          : filename.toLowerCase().endsWith('.epub')
+          ? 'epub'
+          : 'text',
+      'captured_at': DateTime.now().toUtc().toIso8601String(),
+      'reading_status': 'unread',
+      'archived': false,
+      'version': 1,
+      'has_file': true,
+      'local_dirty': true,
+      'filename': filename,
+      'extraction_status': 'queued',
+    };
+    await store.db.transaction((tx) async {
+      await store.writeRecord(tx, 'documents', record);
+      await tx.insert('files', {'document_id': id, 'bytes': bytes});
+      await tx.insert('metadata', {
+        'key': 'dirty',
+        'value': 'true',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+    try {
+      record.addAll(await content.document(bytes, filename));
+    } catch (e) {
+      record.addAll({
+        'extraction_status': 'failed',
+        'extraction_error_code': e.toString(),
+      });
+    }
+    await store.put('documents', record);
+    return record;
+  }
+
+  Future<void> retryLocal(Map<String, dynamic> document) async {
+    editable();
+    document = (await store.get('documents', document['id'])) ?? document;
+    final result = document['type'] == 'web_article'
+        ? await content.article(document['original_url'])
+        : await content.document(
+            (await store.cachedFile(document['id']))!,
+            document['filename'] ??
+                document['metadata_json']?['local_snapshot']?['filename'] ??
+                '${document['title']}.${document['type'] == 'text' ? 'txt' : document['type']}',
+          );
+    await stage('update_document', 'documents', {
+      ...document,
+      ...result,
+      'version': (document['version'] ?? 1) + 1,
+    }, {});
+  }
+
   int temporaryId() => -DateTime.now().microsecondsSinceEpoch;
+  Future<void> invalidateSnapshot() async {
+    if (mode == WorkspaceMode.local) {
+      final snapshot = await store.meta('migration_snapshot');
+      if (snapshot != null) {
+        await store.setMeta('migration_recovery_snapshot', snapshot);
+        await store.setMeta('migration_snapshot', null);
+      }
+    }
+  }
+
   Future<void> stage(
     String type,
     String entity,
     Map<String, dynamic> record,
     Map<String, dynamic> payload,
-  ) => store.stage(entity, record, {
-    'id': const Uuid().v4(),
-    'type': type,
-    'entity': entity,
-    'local_id': record['id'],
-    'payload': jsonEncode(payload),
-    'created_at': DateTime.now().microsecondsSinceEpoch,
-  });
+  ) async {
+    editable();
+    await invalidateSnapshot();
+    await store.db.transaction((tx) async {
+      await store.writeRecord(tx, entity, {...record, 'local_dirty': true});
+      await tx.insert('metadata', {
+        'key': 'dirty',
+        'value': 'true',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+  }
+
   Future<Map<String, dynamic>> capture(
     String url, {
     List<String> tags = const [],
@@ -54,7 +201,17 @@ class WorkspaceRepository {
       'tags': tags,
       'collection_ids': collectionIds,
     });
-    return record;
+    await organize(record, collectionIds, tags);
+    try {
+      await retryLocal(record);
+    } catch (e) {
+      await store.put('documents', {
+        ...record,
+        'extraction_status': 'failed',
+        'extraction_error_code': e.toString(),
+      });
+    }
+    return (await store.get('documents', record['id'] as int))!;
   }
 
   Future<void> createNote(
@@ -107,6 +264,7 @@ class WorkspaceRepository {
       'position_data_json': {'passage_id': passage},
     };
     await stage('progress', 'reading_progress', {
+      ...?previous,
       'id': documentId,
       ...payload,
       'version': (payload['version'] as int) + 1,
@@ -115,6 +273,7 @@ class WorkspaceRepository {
     if (doc != null) {
       await store.put('documents', {
         ...doc,
+        'local_dirty': true,
         'reading_status': value == 1 ? 'completed' : 'reading',
       });
     }
@@ -138,6 +297,16 @@ class WorkspaceRepository {
     List<String> tags,
   ) async {
     final groups = await store.all('collections');
+    final allTags = await store.all('tags');
+    final selectedTags = <Map<String, dynamic>>[];
+    for (final name in tags) {
+      final existing = allTags.where((t) => t['name'] == name);
+      final tag = existing.isNotEmpty
+          ? existing.first
+          : <String, dynamic>{'id': temporaryId(), 'name': name};
+      await store.put('tags', tag);
+      selectedTags.add(tag);
+    }
     await stage(
       'update_document',
       'documents',
@@ -145,7 +314,7 @@ class WorkspaceRepository {
         ...doc,
         'version': doc['version'] + 1,
         'collections': groups.where((g) => ids.contains(g['id'])).toList(),
-        'tags': tags.map((t) => {'name': t}).toList(),
+        'tags': selectedTags,
       },
       {
         'entity_id': doc['id'],
@@ -163,10 +332,24 @@ class WorkspaceRepository {
     {'entity_id': h['id'], 'version': h['version'], 'note_text': text},
   );
   Future<void> sync() async {
-    if (syncing) return;
+    if (syncing || !cloudActive) return;
+    api.backendEnabled = true;
     syncing = true;
     syncError = null;
     try {
+      if (mode == WorkspaceMode.migrating ||
+          await store.meta('dirty') == 'true') {
+        mode = WorkspaceMode.migrating;
+        await store.setMeta('mode', 'migrating');
+        await WorkspaceMigrator(this).run();
+      }
+      final access = Map<String, dynamic>.from(await api.call('subscription'));
+      entitlement = CloudEntitlement.fromJson(access);
+      await store.setMeta('entitlement', jsonEncode(entitlement!.toJson()));
+      if (!entitlement!.active) {
+        await localOnly();
+        return;
+      }
       for (final operation in await store.pending()) {
         final latest = (await store.db.query(
           'outbox',
@@ -270,7 +453,18 @@ class WorkspaceRepository {
             )) {
               continue;
             }
-            await store.put(entity, record, key: key);
+            await store.put(entity, {
+              ...record,
+              'cloud_version': record['version'],
+              'remote_id': record['id'],
+              'local_dirty': false,
+            }, key: key);
+          }
+        }
+        for (final doc in await store.all('documents')) {
+          if (doc['has_file'] == true &&
+              await store.cachedFile(doc['id']) == null) {
+            await download(doc['id']);
           }
         }
         page++;
@@ -282,6 +476,7 @@ class WorkspaceRepository {
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     } catch (e) {
       syncError = e.toString();
+      if (e is ApiFailure && e.status == 402) await localOnly();
     } finally {
       syncing = false;
     }
@@ -352,6 +547,9 @@ class WorkspaceRepository {
   Future<Uint8List> download(int id) async {
     final cached = await store.cachedFile(id);
     if (cached != null) return cached;
+    if (!cloudActive) {
+      throw StateError('This original file has not been saved on this device.');
+    }
     final bytes = await api.file(id);
     await store.file(id, bytes);
     return bytes;

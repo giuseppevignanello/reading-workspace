@@ -1,5 +1,8 @@
 # API reference
 
+The approved tier boundary is [free local mobile](features/local-first.md) versus [subscribed cloud/web](features/subscriptions.md). Accounts alone do not grant cloud access. [Migration](features/local-cloud-migration.md) documents UUID snapshots, exact files/passages, atomic acknowledgement, conflicts and limits. The [tier decision](decisions/003-local-free-cloud-subscription.md) supersedes earlier account-required/cache-only assumptions.
+
+
 Base path: `/api/v1`. IDs are positive integers; timestamps are ISO 8601 UTC JSON values. Ordinary entity endpoints return the entity directly; library lists return Laravel pagination `{data,current_page,last_page,total,...}`; note/highlight/group lists return arrays. Mutations return 200/201, capture/upload/retry return 202, duplicate capture returns 200, deletion/logout return 204.
 
 Errors: 401 unauthenticated, 403 missing AI consent, 404 absent/not-owned resource, 409 version/state conflict, 422 validation with `{message,errors}`, 429 rate/quota limit, 502 invalid/unavailable AI response, 503 provider not configured. Version conflicts include `{message,current}`. Do not automatically overwrite `current` with a draft.
@@ -58,3 +61,9 @@ Highlight creation: `{selected_text,locator_json:{passage_id,start,end},color?,n
 AI returns `{conversation_id,kind,insufficient_evidence,message:{content,model_identifier,citations,token_usage_json,...}}`. Citations contain `document_id,content_hash,source_locator_json:{passage_id},quoted_text`. Every accepted quote matches an actual retrieved passage. This checks provenance, not whether the model's interpretation is correct.
 
 Login, capture, upload, sync, retry, and AI routes have distinct rate limits in `routes/api.php`. AI has a configurable monthly attempt quota; failures still consume attempts in PostgreSQL. Remote AI requires operator policy approval and user consent. No real provider keys or production prices are supplied.
+
+## Subscription and migration additions
+
+Auth user responses include `entitlement`. `GET /subscription` returns active/provider/kind/status/ends_at/cancel_at_period_end/retention_ends_at/manage_url and checkout availability. Content/extraction/search/sync/migration/AI routes return HTTP 402 `subscription_required` when inactive; authentication still returns 401. Account, billing activation/management and export/recovery remain available to the authenticated owner. `GET /export/files/{id}` allows explicit recovery without premium. See [billing contracts](features/subscriptions.md) and [migration payloads](features/local-cloud-migration.md).
+
+AI accepts `document_id` or `document_ids` (1–10 distinct owned integers); conversation source scope is fixed. Citations keep document_id, original passage_id and content_hash. Every selected source must be readable and owned before any provider call.

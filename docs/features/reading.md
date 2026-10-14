@@ -2,6 +2,8 @@
 
 ## User behavior
 
+Free mobile stores and processes this feature locally without an account or backend call. Cloud/web access requires an active subscription; see [local-first](local-first.md), [subscriptions](subscriptions.md) and [migration](local-cloud-migration.md). Local export includes originals and annotations; cancellation never deletes device content.
+
 Read extracted passages with headings, paragraphs, quotations, source links, adjustable size, and light/paper/dark web themes. Native reading offers size and contrast. PDF uses browser native PDF viewing on web and pdfrx on mobile. Bookmark a passage or mark complete; progress synchronizes.
 
 ## Contracts and implementation

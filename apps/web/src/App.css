@@ -952,3 +952,29 @@ mark.pink {
   margin: 25px 0;
   font-size: 12px;
 }
+
+.subscription-screen {
+  display: flex;
+  min-height: 100vh;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.subscription-card {
+  width: 100%;
+  max-width: 680px;
+  padding: clamp(24px, 5vw, 48px);
+  background: #fff;
+  border: 1px solid #dfe5dc;
+  border-radius: 20px;
+  box-shadow: 0 16px 48px #24392b0a;
+}
+.subscription-card h1 {
+  font-size: clamp(28px, 4vw, 38px);
+  line-height: 1.15;
+  margin: 0 0 24px;
+}
+.subscription-card p { line-height: 1.65; }
+.subscription-card button { margin: 0 8px 10px 0; }
+.subscription-card button:first-of-type { color: white; background: #365e43; }
+.subscription-card > p:last-child { font-size: 13px; color: #657466; }

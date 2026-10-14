@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import type {
   Answer,
   Document,
@@ -10,6 +10,8 @@ import type {
   User,
 } from "./types";
 import "./App.css";
+import {MultiSourceAi} from "./MultiSourceAi";
+import {SubscriptionGate} from "./SubscriptionGate";
 import { renderHighlights } from "./highlights";
 const navigation = [
   "Home",
@@ -71,6 +73,7 @@ export default function App() {
     setUser(next);
   }
   const refresh = useCallback(async () => {
+    if(!user?.entitlement?.active || !user.entitlement.ends_at || Date.parse(user.entitlement.ends_at)<=Date.now())return;
     const sequence = ++refreshSequence.current;
     const params = new URLSearchParams({ page: String(page), sort });
     if (view === "Inbox") params.set("inbox", "1");
@@ -104,7 +107,7 @@ export default function App() {
     setHighlights(h);
     setCollections(c);
     setTags(t);
-  }, [page, sort, view, filter, collectionFilter, tagFilter, activeSearch]);
+  }, [page, sort, view, filter, collectionFilter, tagFilter, activeSearch, user]);
   useEffect(() => {
     api<User>("me")
       .then(setUser)
@@ -114,15 +117,22 @@ export default function App() {
   useEffect(() => {
     Promise.resolve()
       .then(() => {
-        if (user) return refresh();
+        if (user?.entitlement?.active) return refresh();
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => {setError(e.message);if(e instanceof ApiError&&e.status===402&&user)changeUser({...user,entitlement:{...user.entitlement,active:false}});});
   }, [user, refresh]);
   useEffect(() => {
-    if (!user) return;
-    const timer = setInterval(() => refresh().catch(() => {}), 5000);
+    if (!user?.entitlement?.active) return;
+    const timer = setInterval(() => refresh().catch((e) => {if(e instanceof ApiError&&e.status===402)changeUser({...user,entitlement:{...user.entitlement,active:false}});}), 5000);
     return () => clearInterval(timer);
   }, [user, refresh]);
+  useEffect(()=>{
+    if(!user?.entitlement.active || !user.entitlement.ends_at)return;
+    const delay=Math.max(0,Date.parse(user.entitlement.ends_at)-Date.now());
+    if(delay>2147483647)return;
+    const timer=setTimeout(()=>changeUser({...user,entitlement:{...user.entitlement,active:false}}),delay);
+    return ()=>clearTimeout(timer);
+  },[user]);
   const latestMetadata = selectedSnapshot
     ? items.find((d) => d.id === selectedSnapshot.id)
     : undefined;
@@ -173,6 +183,7 @@ export default function App() {
   }
   if (loading) return <div className="loading">Opening your workspace…</div>;
   if (!user) return <Auth onSuccess={changeUser} />;
+  if (!user.entitlement?.active || !user.entitlement.ends_at) return <SubscriptionGate user={user} onChange={changeUser} />;
   const displayItems = items.filter(
     (d) =>
       (view !== "Inbox" || !d.archived) &&
@@ -281,7 +292,7 @@ export default function App() {
               ↑ Import
               <input
                 type="file"
-                accept=".pdf,.txt"
+                accept=".pdf,.epub,.txt"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file)
@@ -434,12 +445,7 @@ export default function App() {
                     </select>
                   </form>
                 )}
-                {view === "AI assistant" && (
-                  <p className="notice">
-                    Choose a source to open its AI panel. Answers include
-                    passages you can verify.
-                  </p>
-                )}
+                {view === "AI assistant" && <MultiSourceAi documents={items} onOpen={openDocument}/>}
                 <div className="item-list">
                   {displayItems.slice(0, view === "Home" ? 8 : 50).map((d) => (
                     <div className="item-row" key={d.id}>
@@ -1018,6 +1024,9 @@ function Settings({
   const [password, setPassword] = useState("");
   return (
     <section className="settings">
+      <h2>Cloud subscription</h2>
+      <p>{user.entitlement.kind} access until {user.entitlement.ends_at}. {user.entitlement.cancel_at_period_end ? "Renewal is canceled." : "Canceling renewal keeps access until this date."} Cloud recovery lasts 90 days after expiry; your mobile cache stays local.</p>
+      {user.entitlement.provider==="stripe" ? <button onClick={async()=>{try{const portal=await api<{url:string}>("billing/portal","POST");window.location.assign(portal.url);}catch(e){onError((e as Error).message);}}}>Manage / cancel subscription</button> : user.entitlement.provider==="revenuecat" ? <p>Manage your subscription in the mobile app’s App Store settings.</p> : user.entitlement.manage_url ? <a href={user.entitlement.manage_url}>Manage subscription</a> : <button onClick={async()=>{try{await api("subscription/cancel","POST");onUpdate(await api<User>("me"));}catch(e){onError((e as Error).message);}}}>Cancel renewal</button>}
       <h2>Privacy and AI</h2>
       <p>
         Your content is private to your account. The service processes readable

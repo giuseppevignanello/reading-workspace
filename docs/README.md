@@ -14,6 +14,10 @@ This directory is the durable reference for users and future implementation work
 
 ## Features
 
+- [Free local reading](features/local-first.md)
+- [Subscriptions and Stripe/RevenueCat setup](features/subscriptions.md)
+- [Local-to-cloud migration](features/local-cloud-migration.md)
+
 - [Authentication and accounts](features/authentication.md)
 - [Capture and extraction](features/capture.md)
 - [Readers and progress](features/reading.md)
@@ -27,5 +31,6 @@ This directory is the durable reference for users and future implementation work
 
 - [Approved privacy architecture](decisions/001-privacy-architecture.md)
 - [Synchronization conflict policy](decisions/002-synchronization.md)
+- [Local Free and Cloud subscription architecture](decisions/003-local-free-cloud-subscription.md)
 
 Do not turn a source implementation into a completion claim without the documented acceptance evidence. Credentialed providers, signed native releases, and deployment encryption are configuration and operational work, not automatically guaranteed by source code.

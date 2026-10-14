@@ -1,5 +1,8 @@
 # Testing and verification
 
+The approved tier boundary is [free local mobile](features/local-first.md) versus [subscribed cloud/web](features/subscriptions.md). Accounts alone do not grant cloud access. [Migration](features/local-cloud-migration.md) documents UUID snapshots, exact files/passages, atomic acknowledgement, conflicts and limits. The [tier decision](decisions/003-local-free-cloud-subscription.md) supersedes earlier account-required/cache-only assumptions.
+
+
 ## Automated commands
 
 ```sh
@@ -28,3 +31,13 @@ Security release review must include DNS rebinding and redirected private hosts 
 ## Current recorded evidence
 
 See [status](status.md) for the final counts. Browser screenshots: [desktop reader](screenshots/web-reader-desktop.jpg), [mobile reader](screenshots/web-reader-mobile.jpg). These display only a local original welcome fixture and demonstration annotations.
+
+## Local-first pivot coverage
+
+`SubscriptionMigrationTest` exercises account-versus-subscription denial, paid/trial/promo expiry and renewal cancellation, migration manifests/files/relationships, exact source preservation, idempotency, tenant boundaries, conflict and full rollback. `BillingProviderTest` exercises fixed server price/customer, signed Stripe events, current-state verification, RevenueCat subscriber identity/expiry/revocation and blocking account deletion while external renewal remains active. PHP EPUB checks cover spine order, script removal and invalid archives.
+
+`local_first_test.dart` proves anonymous/expired zero backend calls, local TXT/EPUB/article processing, original-file ZIP export, stable identities and account entitlement denial. Migration tests cover stable restart snapshots, atomic relation/file mapping, incomplete/empty acknowledgements, concurrent local edits and retained progress versions. Legacy outbox tests explicitly arrange old outbox operations; new local edits use snapshot reconciliation.
+
+Web tests include unpaid login without content requests. Provider/native SDK calls are not exercised by these tests. See [status](status.md) for final counts and [release checklist](release-checklist.md) for real device/billing acceptance. `verify-postgres.php` additionally tests subscription/migration tables under actual FORCE RLS.
+
+Final migration race checks also cover newly added rows and changed original bytes after upload, and reject two local UUIDs mapping to the same cloud record.

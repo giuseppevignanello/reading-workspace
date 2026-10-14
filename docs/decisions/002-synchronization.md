@@ -13,3 +13,7 @@ Pull synchronization uses server `updated_at` watermarks, a fixed upper bound du
 A device dormant beyond any future tombstone-retention window must perform a full cache refresh. P0 retains tombstones rather than silently purging them. Account deletion revokes access and physically deletes active records/files, so offline clients cannot synchronize that account afterward.
 
 Before increasing scale, add monotonic change-log cursors, streaming/pagination for annotations, cache quotas, and a tested tombstone-retention/reset protocol. Keep the no-content-loss tests when changing this mechanism.
+
+## Local-first update (2026-10-14)
+
+New mobile edits stay local and use UUID snapshot reconciliation when subscribed; anonymous use creates no cloud outbox or background transport. The legacy outbox contract above remains supported for existing pending operations. See [local-cloud migration](../features/local-cloud-migration.md) for immutable snapshots, acknowledged versions, atomic mapping and preserved conflicts. Snapshot completion never clears unacknowledged local content. A dedicated snapshot conflict merge UI is future work.

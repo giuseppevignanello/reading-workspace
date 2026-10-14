@@ -3,9 +3,12 @@
 namespace App\Jobs;
 
 use App\Models\Document;
+use App\Models\User;
 use App\Services\ArticleExtractor;
+use App\Services\EpubExtractor;
 use App\Services\Metrics;
 use App\Services\SafeUrl;
+use App\Services\SubscriptionAccess;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Crypt;
@@ -30,12 +33,15 @@ class ExtractDocument implements ShouldQueue
                 DB::select("select set_config('app.user_id', ?, true)", [(string) $this->userId]);
             }
 
-return $fn();
+            return $fn();
         });
     }
 
     public function handle(SafeUrl $urls, ArticleExtractor $extractor): void
     {
+        if (! app(SubscriptionAccess::class)->active(User::findOrFail($this->userId))) {
+            return;
+        }
         $document = $this->tenant(function () {
             $d = Document::where('user_id', $this->userId)->lockForUpdate()->find($this->documentId);
             if (! $d || ! in_array($d->extraction_status, ['queued', 'processing'])) {
@@ -54,7 +60,10 @@ return $fn();
                 $data = $extractor->extract($page['body'], $page['url']);
             } else {
                 $bytes = Crypt::decryptString(Storage::disk(config('workspace.storage_disk'))->get($document->file_storage_key));
-                if ($document->type === 'pdf') {
+                if ($document->type === 'epub') {
+                    $data = app(EpubExtractor::class)->extract($bytes);
+                    $passages = $data['passages'];
+                } elseif ($document->type === 'pdf') {
                     $pdf = (new Parser)->parseContent($bytes);
                     $passages = [];
                     foreach ($pdf->getPages() as $i => $page) {
@@ -68,7 +77,7 @@ return $fn();
                     }
                 }
                 $text = implode("\n\n", array_column($passages, 'text'));
-                $data = ['passages' => $passages, 'extracted_text' => $text, 'content_hash' => hash('sha256', $text), 'extraction_status' => trim($text) ? 'ready' : 'partial'];
+                $data = ($data ?? []) + ['passages' => $passages, 'extracted_text' => $text, 'content_hash' => hash('sha256', $text), 'extraction_status' => trim($text) ? 'ready' : 'partial'];
             }
             $this->tenant(function () use ($data) {
                 $d = Document::where('user_id', $this->userId)->lockForUpdate()->find($this->documentId);

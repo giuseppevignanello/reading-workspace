@@ -1,0 +1,23 @@
+# Free local reading
+
+## User behavior
+
+Android/iOS open directly into an anonymous library. No login, subscription, API URL or backend connection is needed to read imported content, annotate it, create/edit notes, organize collections/tags, search, track progress or export. This mobile experience is free forever. Web requires an account and an active cloud subscription.
+
+Save a link to persist its URL before extraction. The device contacts the original site and parses the article locally. A failed download leaves a retryable source. Already downloaded articles and PDF/EPUB/TXT files remain readable offline. No local action calls Laravel, sends telemetry or invokes AI. Fetching a new article requires access to its source website.
+
+Import stores the original bytes and document record in one SQLite transaction before attempting extraction. TXT uses UTF-8; PDF uses the bundled pdfrx engine; EPUB follows the package spine. Scanned PDFs preserve the original but may have no extractable text. DRM/encrypted EPUB is unsupported. Notes/highlights never depend on successful extraction.
+
+Settings → Export local data and original files creates a ZIP containing `workspace.json` and `files/<document-id>.bin`. The JSON includes records, source text, metadata, relationships, locators and progress. File IDs link originals to their documents; rename `.bin` to the recorded source extension when opening manually. Export does not contact the backend. Keep exports outside the app before removing the app/device storage. ZIP restore UI is not implemented.
+
+## Contracts and implementation
+
+`LocalStore` schema version 2 stores records, files, FTS, metadata and stable per-record UUID identities. Anonymous installations use `reading_local.db`; earlier authenticated caches can be opened locally on upgrade. Account-bound caches stay separate from newly created anonymous workspaces on sign-out. Existing caches are preserved, not erased on subscription expiry.
+
+`WorkspaceRepository` defaults to `local`; `WorkspaceApi.backendEnabled` defaults to false and rejects transport before HTTP. Release HTTPS validation happens only when cloud communication is explicitly enabled. Local edits mark records dirty for future reconciliation. `LocalContent` uses pure Dart reader_mode/html, archive/XML and SHA-256. It never calls a content-extraction service. RevenueCat is configured only from an explicit upgrade/store-management action.
+
+Bounds: article downloads 2 MiB, four redirects; file imports 20 MiB; EPUB 2,000 entries, 100 MiB declared expanded size, 2 MiB per entry, 1,000 chapters. HTML is converted to structured text/passages; scripts and unsafe links are excluded. EPUB contents are read in memory, never extracted to filesystem paths.
+
+## Validation and limitations
+
+Real SQLite FFI tests verify zero backend transport for local edits/search/files/export and expired leases, original-file export, stable identities, EPUB order and article sanitization. Native PDF extraction, store plugins, share extensions and signed release binaries still need Android/iOS device acceptance. SQLite is app-private and relies on platform/device encryption; it is not encrypted with SQLCipher. Background execution is best effort.

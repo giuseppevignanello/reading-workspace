@@ -14,6 +14,6 @@ class AiConversation extends Model
 
     protected function casts(): array
     {
-        return [];
+        return ['document_ids' => 'array'];
     }
 }
