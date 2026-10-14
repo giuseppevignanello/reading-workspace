@@ -1,0 +1,71 @@
+export type Passage = {
+  id: string;
+  type: string;
+  text: string;
+  page?: number;
+  links?: { text: string; url: string }[];
+};
+export type Document = {
+  id: number;
+  title: string;
+  type: string;
+  original_url?: string;
+  has_file?: boolean;
+  publisher?: string;
+  author?: string;
+  extraction_status: string;
+  extraction_error_code?: string;
+  reading_status: string;
+  archived: boolean;
+  version: number;
+  passages?: Passage[];
+  content_hash?: string;
+  tags?: Group[];
+  collections?: Group[];
+  captured_at: string;
+};
+export type Group = { id: number; name: string; description?: string };
+export type Note = {
+  id: number;
+  title?: string;
+  body: string;
+  document_id?: number;
+  version: number;
+};
+export type Highlight = {
+  id: number;
+  document_id: number;
+  selected_text: string;
+  note_text?: string;
+  locator_json: {
+    passage_id: string;
+    start: number;
+    end: number;
+    content_hash: string;
+  };
+  color: string;
+  version: number;
+};
+export type User = {
+  id: number;
+  name: string;
+  email: string;
+  ai_consent: boolean;
+};
+export type Progress = {
+  version: number;
+  progress_value: number;
+  position_data_json?: { passage_id?: string; page?: number };
+};
+export type Citation = {
+  document_id: number;
+  source_locator_json: { passage_id: string };
+  quoted_text: string;
+  content_hash: string;
+};
+export type Answer = {
+  kind: string;
+  message: { content: string; citations: Citation[] };
+  insufficient_evidence: boolean;
+  conversation_id: number;
+};
