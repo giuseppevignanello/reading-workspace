@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { attachedNote, draftAuthoredBody } from "./sharedNotes";
+import { noteSummary } from "./richNote";
+import { NoteBody, NoteEditor } from "./NoteEditor";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import type {
   Answer,
@@ -6,19 +9,19 @@ import type {
   Group,
   Highlight,
   Note,
+  SourceReference,
   Progress,
   User,
 } from "./types";
 import "./App.css";
-import {MultiSourceAi} from "./MultiSourceAi";
-import {SubscriptionGate} from "./SubscriptionGate";
+import { MultiSourceAi } from "./MultiSourceAi";
+import { SubscriptionGate } from "./SubscriptionGate";
 import { renderHighlights } from "./highlights";
 const navigation = [
   "Home",
-  "Inbox",
   "All items",
   "Highlights",
-  "Notes",
+  "Documents",
   "Collections",
   "Tags",
   "Search",
@@ -73,10 +76,14 @@ export default function App() {
     setUser(next);
   }
   const refresh = useCallback(async () => {
-    if(!user?.entitlement?.active || !user.entitlement.ends_at || Date.parse(user.entitlement.ends_at)<=Date.now())return;
+    if (
+      !user?.entitlement?.active ||
+      !user.entitlement.ends_at ||
+      Date.parse(user.entitlement.ends_at) <= Date.now()
+    )
+      return;
     const sequence = ++refreshSequence.current;
     const params = new URLSearchParams({ page: String(page), sort });
-    if (view === "Inbox") params.set("inbox", "1");
     if (filter) params.set("reading_status", filter);
     if (collectionFilter) params.set("collection_id", String(collectionFilter));
     if (tagFilter) params.set("tag_id", String(tagFilter));
@@ -88,7 +95,7 @@ export default function App() {
       api<Group[]>("tags"),
     ]);
     if (sequence !== refreshSequence.current) return;
-    if (activeSearch && ["Search", "Inbox", "All items"].includes(view)) {
+    if (activeSearch && ["Search", "All items"].includes(view)) {
       const result = await api<{
         documents: Document[];
         notes: Note[];
@@ -107,7 +114,16 @@ export default function App() {
     setHighlights(h);
     setCollections(c);
     setTags(t);
-  }, [page, sort, view, filter, collectionFilter, tagFilter, activeSearch, user]);
+  }, [
+    page,
+    sort,
+    view,
+    filter,
+    collectionFilter,
+    tagFilter,
+    activeSearch,
+    user,
+  ]);
   useEffect(() => {
     api<User>("me")
       .then(setUser)
@@ -119,20 +135,47 @@ export default function App() {
       .then(() => {
         if (user?.entitlement?.active) return refresh();
       })
-      .catch((e) => {setError(e.message);if(e instanceof ApiError&&e.status===402&&user)changeUser({...user,entitlement:{...user.entitlement,active:false}});});
+      .catch((e) => {
+        setError(e.message);
+        if (e instanceof ApiError && e.status === 402 && user)
+          changeUser({
+            ...user,
+            entitlement: { ...user.entitlement, active: false },
+          });
+      });
   }, [user, refresh]);
   useEffect(() => {
     if (!user?.entitlement?.active) return;
-    const timer = setInterval(() => refresh().catch((e) => {if(e instanceof ApiError&&e.status===402)changeUser({...user,entitlement:{...user.entitlement,active:false}});}), 5000);
+    const timer = setInterval(
+      () =>
+        refresh().catch((e) => {
+          if (e instanceof ApiError && e.status === 402)
+            changeUser({
+              ...user,
+              entitlement: { ...user.entitlement, active: false },
+            });
+        }),
+      5000,
+    );
     return () => clearInterval(timer);
   }, [user, refresh]);
-  useEffect(()=>{
-    if(!user?.entitlement.active || !user.entitlement.ends_at)return;
-    const delay=Math.max(0,Date.parse(user.entitlement.ends_at)-Date.now());
-    if(delay>2147483647)return;
-    const timer=setTimeout(()=>changeUser({...user,entitlement:{...user.entitlement,active:false}}),delay);
-    return ()=>clearTimeout(timer);
-  },[user]);
+  useEffect(() => {
+    if (!user?.entitlement.active || !user.entitlement.ends_at) return;
+    const delay = Math.max(
+      0,
+      Date.parse(user.entitlement.ends_at) - Date.now(),
+    );
+    if (delay > 2147483647) return;
+    const timer = setTimeout(
+      () =>
+        changeUser({
+          ...user,
+          entitlement: { ...user.entitlement, active: false },
+        }),
+      delay,
+    );
+    return () => clearTimeout(timer);
+  }, [user]);
   const latestMetadata = selectedSnapshot
     ? items.find((d) => d.id === selectedSnapshot.id)
     : undefined;
@@ -156,11 +199,12 @@ export default function App() {
         .catch((e) => setError(e.message));
     }
   }, [selectedSnapshot, latestMetadata]);
-  async function openDocument(d: Document) {
+  async function openDocument(d: Document, passageId?: string) {
     const epoch = sessionEpoch.current;
     try {
       const source = await api<Document>(`documents/${d.id}`);
-      if (epoch === sessionEpoch.current) setSelected(source);
+      if (epoch === sessionEpoch.current)
+        setSelected({ ...source, open_passage_id: passageId });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -183,10 +227,10 @@ export default function App() {
   }
   if (loading) return <div className="loading">Opening your workspace…</div>;
   if (!user) return <Auth onSuccess={changeUser} />;
-  if (!user.entitlement?.active || !user.entitlement.ends_at) return <SubscriptionGate user={user} onChange={changeUser} />;
+  if (!user.entitlement?.active || !user.entitlement.ends_at)
+    return <SubscriptionGate user={user} onChange={changeUser} />;
   const displayItems = items.filter(
     (d) =>
-      (view !== "Inbox" || !d.archived) &&
       (!filter || d.reading_status === filter) &&
       (!collectionFilter ||
         d.collections?.some((c) => c.id === collectionFilter)) &&
@@ -224,18 +268,9 @@ export default function App() {
               }}
             >
               <span className="nav-symbol">
-                {["⌂", "▤", "▦", "▰", "✎", "▱", "#", "⌕", "✧", "⚙"][i]}
+                {["⌂", "▦", "▰", "✎", "▱", "#", "⌕", "✧", "⚙"][i]}
               </span>
               {n}
-              {n === "Inbox" && (
-                <span className="count">
-                  {
-                    items.filter(
-                      (d) => !d.archived && d.reading_status === "unread",
-                    ).length
-                  }
-                </span>
-              )}
             </button>
           ))}
         </nav>
@@ -323,6 +358,7 @@ export default function App() {
             notes={notes.filter((n) => n.document_id === selected.id)}
             highlights={highlights.filter((h) => h.document_id === selected.id)}
             collections={collections}
+            drafts={notes.filter((n) => n.metadata_json?.kind === "draft")}
             onBack={() => setSelected(null)}
             onRefresh={refresh}
             onError={setError}
@@ -398,16 +434,14 @@ export default function App() {
                   Recently saved{" "}
                   <button
                     className="text-button"
-                    onClick={() => setView("Inbox")}
+                    onClick={() => setView("All items")}
                   >
-                    View inbox →
+                    View library →
                   </button>
                 </h2>
               </>
             )}
-            {["Home", "Inbox", "All items", "Search", "AI assistant"].includes(
-              view,
-            ) && (
+            {["Home", "All items", "Search", "AI assistant"].includes(view) && (
               <>
                 {view !== "Home" && (
                   <form className="filters" onSubmit={search}>
@@ -445,7 +479,9 @@ export default function App() {
                     </select>
                   </form>
                 )}
-                {view === "AI assistant" && <MultiSourceAi documents={items} onOpen={openDocument}/>}
+                {view === "AI assistant" && (
+                  <MultiSourceAi documents={items} onOpen={openDocument} />
+                )}
                 <div className="item-list">
                   {displayItems.slice(0, view === "Home" ? 8 : 50).map((d) => (
                     <div className="item-row" key={d.id}>
@@ -512,7 +548,9 @@ export default function App() {
                   <>
                     <h2>Matching notes</h2>
                     {searchNotes.map((n) => (
-                      <p key={n.id}>{n.body}</p>
+                      <div key={n.id}>
+                        <NoteBody body={n.body} />
+                      </div>
                     ))}
                     <h2>Matching highlights</h2>
                     {searchHighlights.map((h) => (
@@ -522,19 +560,58 @@ export default function App() {
                 )}
               </>
             )}
-            {view === "Notes" && (
+            {view === "Documents" && (
               <Notes
                 notes={notes}
-                save={(n, body, title) =>
-                  run(async () => {
-                    await api(
+                sources={items}
+                duplicate={async (note, draft, index) => {
+                  const result = await api<{ note: Note }>(
+                    `notes/${note.id}/duplicate`,
+                    "POST",
+                    {
+                      version: note.version,
+                      ...(draft
+                        ? {
+                            draft_id: draft.id,
+                            draft_version: draft.version,
+                            reference_index: index,
+                          }
+                        : {}),
+                    },
+                  );
+                  await refresh();
+                  return result.note;
+                }}
+                openSource={(id, passage) =>
+                  void openDocument({ id } as Document, passage)
+                }
+                append={async (draft, note) => {
+                  await api(`notes/${draft.id}/entries`, "POST", {
+                    version: draft.version,
+                    note_id: note.id,
+                  });
+                  await refresh();
+                }}
+                save={async (n, body, title) => {
+                  try {
+                    const saved = await api<Note>(
                       n ? `notes/${n.id}` : "notes",
                       n ? "PATCH" : "POST",
-                      { body, title, ...(n ? { version: n.version } : {}) },
+                      {
+                        body,
+                        ...(!n || n.metadata_json?.kind === "draft"
+                          ? { title }
+                          : {}),
+                        ...(n ? { version: n.version } : { kind: "draft" }),
+                      },
                     );
                     await refresh();
-                  })
-                }
+                    return saved;
+                  } catch (e) {
+                    setError((e as Error).message);
+                    return undefined;
+                  }
+                }}
                 remove={(n) =>
                   run(async () => {
                     await api(`notes/${n.id}`, "DELETE");
@@ -618,7 +695,7 @@ export default function App() {
                     <p key={n.id}>
                       <strong>{n.title || "Untitled note"}</strong>
                       <br />
-                      {n.body.slice(0, 140)}
+                      {noteSummary(n.body, 140)}
                     </p>
                   ))}
                   {!notes.length && (
@@ -644,7 +721,7 @@ export default function App() {
             run(async () => {
               await api("captures", "POST", data);
               await refresh();
-              setView("Inbox");
+              setView("All items");
               setSelected(null);
               setCaptureOpen(false);
             })
@@ -872,78 +949,394 @@ function Capture({
           background.
         </p>
         <button className="primary" disabled={busy}>
-          {busy ? "Saving…" : "Save to inbox"}
+          {busy ? "Saving…" : "Save to library"}
         </button>
       </form>
     </div>
   );
 }
+function ReferenceLink({
+  reference,
+  onOpenSource,
+}: {
+  reference: SourceReference;
+  onOpenSource?: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+  return (
+    <div className="note-reference">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={detailsId}
+        onClick={() => setExpanded(!expanded)}
+      >
+        See reference
+      </button>
+      {expanded && (
+        <div id={detailsId}>
+          <strong>{reference.title}</strong>
+          {reference.quoted_text && (
+            <blockquote>{reference.quoted_text}</blockquote>
+          )}
+          {onOpenSource && (
+            <button type="button" onClick={onOpenSource}>
+              Go to passage
+            </button>
+          )}
+          {reference.original_url &&
+            /^https?:\/\//i.test(reference.original_url) && (
+              <a href={reference.original_url} target="_blank" rel="noreferrer">
+                Open original
+              </a>
+            )}
+        </div>
+      )}
+    </div>
+  );
+}
+function Reference({
+  note,
+  notes = [],
+  openSource,
+}: {
+  note: Note;
+  notes?: Note[];
+  openSource?: (id: number, passage?: string) => void;
+}) {
+  const refs =
+    note.metadata_json?.references ??
+    (note.metadata_json?.source_reference
+      ? [note.metadata_json.source_reference]
+      : note.document_id
+        ? [{ title: "Source reference" }]
+        : []);
+  return (
+    <>
+      {refs.map((ref, i) => {
+        const source =
+          note.metadata_json?.kind === "draft"
+            ? attachedNote(ref, notes)
+            : note;
+        const reference = source?.metadata_json?.source_reference ?? ref;
+        return (
+          <ReferenceLink
+            key={i}
+            reference={reference}
+            onOpenSource={
+              source?.document_id && openSource
+                ? () =>
+                    openSource(
+                      source.document_id!,
+                      reference.locator_json?.passage_id,
+                    )
+                : undefined
+            }
+          />
+        );
+      })}
+    </>
+  );
+}
+function AddToDraft({
+  note,
+  drafts,
+  append,
+  ensureSaved,
+  disabled = false,
+}: {
+  note?: Note | null;
+  drafts: Note[];
+  append: (draft: Note, note: Note) => Promise<void>;
+  ensureSaved?: () => Promise<Note>;
+  disabled?: boolean;
+}) {
+  const [target, setTarget] = useState(""),
+    [saving, setSaving] = useState(false),
+    [status, setStatus] = useState(""),
+    [title, setTitle] = useState(""),
+    [created, setCreated] = useState<Note | null>(null);
+  const destinations =
+    created && !drafts.some((d) => d.id === created.id)
+      ? [...drafts, created]
+      : drafts;
+  return (
+    <div className="note-destinations">
+      <label>
+        Add this note to a document
+        <select
+          aria-label="Destination draft"
+          value={target}
+          disabled={saving || disabled}
+          onChange={(e) => {
+            setTarget(e.target.value);
+            setStatus("");
+          }}
+        >
+          <option value="">Choose a document…</option>
+          <option value="new">Create a new document…</option>
+          {destinations.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.title || "Untitled document"}
+            </option>
+          ))}
+        </select>
+      </label>
+      {target === "new" && (
+        <input
+          aria-label="New document title"
+          placeholder="Document title"
+          value={title}
+          maxLength={255}
+          disabled={saving}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      )}
+      <button
+        type="button"
+        disabled={
+          disabled || !target || saving || (target === "new" && !title.trim())
+        }
+        onClick={async () => {
+          setSaving(true);
+          setStatus("");
+          try {
+            const source = ensureSaved ? await ensureSaved() : note;
+            if (!source) throw new Error("Save the note first.");
+            let draft = destinations.find((d) => d.id === Number(target));
+            if (target === "new") {
+              draft = await api<Note>("notes", "POST", {
+                kind: "draft",
+                body: "",
+                title: title.trim(),
+              });
+              setCreated(draft);
+              setTarget(String(draft.id));
+            }
+            if (!draft) throw new Error("Choose a document.");
+            await append(draft, source);
+            setStatus("Added to document");
+          } catch (e) {
+            setStatus((e as Error).message);
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        {saving
+          ? "Adding…"
+          : target === "new"
+            ? "Create document and add note"
+            : "Add to draft"}
+      </button>
+      <span role="status">{status}</span>
+    </div>
+  );
+}
 function Notes({
   notes,
+  sources,
   save,
   remove,
+  append,
+  openSource,
+  duplicate,
 }: {
+  duplicate: (note: Note, draft?: Note, index?: number) => Promise<Note>;
   notes: Note[];
-  save: (n: Note | null, body: string, title: string) => Promise<void>;
+  sources: Document[];
+  openSource: (id: number, passage?: string) => void;
+  save: (
+    n: Note | null,
+    body: string,
+    title: string,
+  ) => Promise<Note | undefined>;
   remove: (n: Note) => void;
+  append: (draft: Note, note: Note) => Promise<void>;
 }) {
   const [edit, setEdit] = useState<Note | null>(null),
     [body, setBody] = useState(""),
-    [title, setTitle] = useState("");
-  return (
-    <div>
-      <form
-        className="note-editor"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          await save(edit, body, title);
+    [title, setTitle] = useState(""),
+    [saving, setSaving] = useState(false);
+  const [noteError, setNoteError] = useState("");
+  function beginEdit(n: Note) {
+    setNoteError("");
+    setEdit(n);
+    setBody(n.metadata_json?.kind === "draft" ? draftAuthoredBody(n) : n.body);
+    setTitle(n.title || "");
+  }
+  async function clone(n: Note, draft?: Note, index?: number) {
+    setSaving(true);
+    setNoteError("");
+    try {
+      beginEdit(await duplicate(n, draft, index));
+    } catch (e) {
+      setNoteError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  const drafts = notes.filter((n) => n.metadata_json?.kind === "draft");
+  const sourceIds = [
+    ...new Set(notes.filter((n) => n.document_id).map((n) => n.document_id!)),
+  ];
+  const card = (n: Note) => (
+    <div className="note-card" key={n.id}>
+      <h3>
+        {n.title ||
+          (n.metadata_json?.kind === "draft"
+            ? "Untitled document"
+            : "Passage note")}
+      </h3>
+      <NoteBody
+        body={n.metadata_json?.kind === "draft" ? draftAuthoredBody(n) : n.body}
+      />
+      {n.metadata_json?.kind === "draft" ? (
+        (n.metadata_json.references ?? []).map((ref, index) => {
+          const shared = attachedNote(ref, notes);
+          return (
+            <div key={index} className="note-card">
+              <NoteBody body={shared?.body ?? ref.note_body ?? ""} />
+              <Reference
+                note={
+                  shared ?? { ...n, metadata_json: { source_reference: ref } }
+                }
+                openSource={openSource}
+              />
+              {shared ? (
+                <>
+                  <button disabled={saving} onClick={() => beginEdit(shared)}>
+                    Edit note
+                  </button>
+                  <button
+                    disabled={saving}
+                    onClick={() => void clone(shared, n, index)}
+                  >
+                    Duplicate for this document
+                  </button>
+                </>
+              ) : (
+                <p>Historical copy — source note unavailable or ambiguous.</p>
+              )}
+            </div>
+          );
+        })
+      ) : (
+        <Reference note={n} openSource={openSource} />
+      )}
+      <button
+        onClick={() => {
+          beginEdit(n);
         }}
       >
-        <input
-          aria-label="Note title"
-          placeholder="Give your idea a title"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <textarea
-          aria-label="Note text"
-          placeholder="What would you like to remember?"
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          required
-        />
-        <button className="primary">
-          {edit ? "Save edit" : "Create note"}
+        Edit
+      </button>
+      {n.metadata_json?.kind !== "draft" && (
+        <button disabled={saving} onClick={() => void clone(n)}>
+          Duplicate note
         </button>
-        {edit && (
-          <button
-            type="button"
-            onClick={() => {
-              setEdit(null);
-              setBody("");
-              setTitle("");
-            }}
-          >
-            New note
+      )}
+      <button onClick={() => remove(n)}>Delete</button>
+      {n.document_id && <AddToDraft note={n} drafts={drafts} append={append} />}
+    </div>
+  );
+  return (
+    <div>
+      <button
+        className="primary"
+        disabled={saving}
+        onClick={async () => {
+          setSaving(true);
+          try {
+            const saved = await save(null, "", "Untitled document");
+            if (saved) {
+              setEdit(saved);
+              setBody(saved.body);
+              setTitle(saved.title || "");
+            }
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        Create empty document
+      </button>
+      {noteError && <p role="alert">{noteError}</p>}
+      {edit && (
+        <form
+          className="note-editor"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setSaving(true);
+            try {
+              const saved = await save(edit, body, title);
+              if (saved) setEdit(saved);
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          {edit.metadata_json?.kind === "draft" ? (
+            <input
+              aria-label="Document title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          ) : (
+            <p>Changes update this note in every attached document.</p>
+          )}
+          <NoteEditor
+            key={edit.id}
+            label={
+              edit.metadata_json?.kind === "draft"
+                ? "Document text"
+                : "Note text"
+            }
+            rows={16}
+            value={body}
+            onChange={setBody}
+            disabled={saving}
+            required={edit.metadata_json?.kind !== "draft"}
+          />
+          <button className="primary" disabled={saving}>
+            Save edit
           </button>
-        )}
-      </form>
-      {notes.map((n) => (
-        <div className="note-card" key={n.id}>
-          <h3>{n.title || "Untitled note"}</h3>
-          <p>{n.body}</p>
-          <button
-            onClick={() => {
-              setEdit(n);
-              setBody(n.body);
-              setTitle(n.title || "");
-            }}
-          >
-            Edit
+          <button type="button" onClick={() => setEdit(null)}>
+            Close editor
           </button>
-          <button onClick={() => remove(n)}>Delete</button>
-        </div>
+          <Reference note={edit} notes={notes} openSource={openSource} />
+        </form>
+      )}
+      <h2>Drafts</h2>
+      {drafts.map(card)}
+      <h2>Source notebooks</h2>
+      <p>
+        Passage notes are collected here automatically. Select text in a source
+        to add a note.
+      </p>
+      {sourceIds.map((id) => (
+        <section key={id}>
+          <h3>
+            {sources.find((d) => d.id === id)?.title ||
+              notes.find((n) => n.document_id === id)?.metadata_json
+                ?.source_reference?.title ||
+              `Source ${id}`}{" "}
+            — notes
+          </h3>
+          <button onClick={() => openSource(id)}>Open source</button>
+          {notes.filter((n) => n.document_id === id).map(card)}
+        </section>
       ))}
+      {notes.filter((n) => !n.document_id && n.metadata_json?.kind !== "draft")
+        .length > 0 && (
+        <>
+          <h2>Existing notes</h2>
+          {notes
+            .filter((n) => !n.document_id && n.metadata_json?.kind !== "draft")
+            .map(card)}
+        </>
+      )}
     </div>
   );
 }
@@ -1025,8 +1418,48 @@ function Settings({
   return (
     <section className="settings">
       <h2>Cloud subscription</h2>
-      <p>{user.entitlement.kind} access until {user.entitlement.ends_at}. {user.entitlement.cancel_at_period_end ? "Renewal is canceled." : "Canceling renewal keeps access until this date."} Cloud recovery lasts 90 days after expiry; your mobile cache stays local.</p>
-      {user.entitlement.provider==="stripe" ? <button onClick={async()=>{try{const portal=await api<{url:string}>("billing/portal","POST");window.location.assign(portal.url);}catch(e){onError((e as Error).message);}}}>Manage / cancel subscription</button> : user.entitlement.provider==="revenuecat" ? <p>Manage your subscription in the mobile app’s App Store settings.</p> : user.entitlement.manage_url ? <a href={user.entitlement.manage_url}>Manage subscription</a> : <button onClick={async()=>{try{await api("subscription/cancel","POST");onUpdate(await api<User>("me"));}catch(e){onError((e as Error).message);}}}>Cancel renewal</button>}
+      <p>
+        {user.entitlement.kind} access until {user.entitlement.ends_at}.{" "}
+        {user.entitlement.cancel_at_period_end
+          ? "Renewal is canceled."
+          : "Canceling renewal keeps access until this date."}{" "}
+        Cloud recovery lasts 90 days after expiry; your mobile cache stays
+        local.
+      </p>
+      {user.entitlement.provider === "stripe" ? (
+        <button
+          onClick={async () => {
+            try {
+              const portal = await api<{ url: string }>(
+                "billing/portal",
+                "POST",
+              );
+              window.location.assign(portal.url);
+            } catch (e) {
+              onError((e as Error).message);
+            }
+          }}
+        >
+          Manage / cancel subscription
+        </button>
+      ) : user.entitlement.provider === "revenuecat" ? (
+        <p>Manage your subscription in the mobile app’s App Store settings.</p>
+      ) : user.entitlement.manage_url ? (
+        <a href={user.entitlement.manage_url}>Manage subscription</a>
+      ) : (
+        <button
+          onClick={async () => {
+            try {
+              await api("subscription/cancel", "POST");
+              onUpdate(await api<User>("me"));
+            } catch (e) {
+              onError((e as Error).message);
+            }
+          }}
+        >
+          Cancel renewal
+        </button>
+      )}
       <h2>Privacy and AI</h2>
       <p>
         Your content is private to your account. The service processes readable
@@ -1095,6 +1528,7 @@ function Reader({
   notes,
   highlights,
   collections,
+  drafts,
   onBack,
   onRefresh,
   onError,
@@ -1104,6 +1538,7 @@ function Reader({
   notes: Note[];
   highlights: Highlight[];
   collections: Group[];
+  drafts: Note[];
   onBack: () => void;
   onRefresh: () => Promise<void>;
   onError: (s: string) => void;
@@ -1114,6 +1549,16 @@ function Reader({
     [theme, setTheme] = useState("paper"),
     [tab, setTab] = useState("Notes"),
     [note, setNote] = useState(""),
+    [panelOpen, setPanelOpen] = useState(false),
+    [editorError, setEditorError] = useState(""),
+    [editing, setEditing] = useState<Note | null>(null),
+    [activePassage, setActivePassage] = useState(d.passages?.[0]?.id ?? ""),
+    [anchor, setAnchor] = useState<{
+      text: string;
+      passage_id: string;
+      start: number;
+      end: number;
+    } | null>(null),
     [question, setQuestion] = useState(""),
     [answer, setAnswer] = useState<Answer | null>(null),
     [busy, setBusy] = useState(false),
@@ -1128,11 +1573,33 @@ function Reader({
       end: number;
     } | null>(null);
   const article = useRef<HTMLDivElement>(null);
+  const buffers = useRef(new Map<string, string>());
+  const anchorKey = (a: typeof anchor) =>
+    `new:${a?.passage_id}:${a?.start}:${a?.end}`;
+  function keepBuffer() {
+    const key = editing ? `edit:${editing.id}` : anchorKey(anchor);
+    if (note !== (editing?.body ?? "")) buffers.current.set(key, note);
+    else buffers.current.delete(key);
+  }
+  function currentAnchor() {
+    const p = d.passages?.find((p) => p.id === activePassage);
+    return (
+      selection ??
+      (p?.text
+        ? {
+            text: [...p.text].slice(0, 20000).join(""),
+            passage_id: p.id,
+            start: 0,
+            end: Math.min(20000, [...p.text].length),
+          }
+        : null)
+    );
+  }
   useEffect(() => {
     api<Progress>(`documents/${d.id}/progress`)
       .then((p) => {
         setProgress(p);
-        const id = p.position_data_json?.passage_id;
+        const id = d.open_passage_id ?? p.position_data_json?.passage_id;
         if (id)
           setTimeout(
             () => window.document.getElementById(id)?.scrollIntoView(),
@@ -1140,13 +1607,129 @@ function Reader({
           );
       })
       .catch((e) => onError(e.message));
-  }, [d.id, onError]);
+  }, [d.id, d.open_passage_id, onError]);
+  useEffect(() => {
+    function track() {
+      const passages = d.passages ?? [];
+      let closest = passages[0]?.id ?? "";
+      let distance = Infinity;
+      for (const p of passages) {
+        const el = window.document.getElementById(p.id);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const delta =
+          rect.top <= 150 && rect.bottom > 150 ? 0 : Math.abs(rect.top - 150);
+        if (delta < distance) {
+          closest = p.id;
+          distance = delta;
+        }
+      }
+      setActivePassage(closest);
+    }
+    window.addEventListener("scroll", track, true);
+    window.addEventListener("resize", track);
+    return () => {
+      window.removeEventListener("scroll", track, true);
+      window.removeEventListener("resize", track);
+    };
+  }, [d.passages]);
+  function openNotes() {
+    keepBuffer();
+    const next = currentAnchor();
+    setEditing(null);
+    setAnchor(next);
+    setNote(buffers.current.get(anchorKey(next)) ?? "");
+    setEditorError("");
+    setTab("Notes");
+    setPanelOpen(true);
+  }
+  function editNote(n: Note) {
+    keepBuffer();
+    setEditorError("");
+    setEditing(n);
+    setNote(buffers.current.get(`edit:${n.id}`) ?? n.body);
+    setPanelOpen(true);
+    setTab("Notes");
+  }
+  function newNote() {
+    if (
+      note !== (editing?.body ?? "") &&
+      !window.confirm("Discard unsaved note changes?")
+    )
+      return;
+    setEditing(null);
+    setNote("");
+    const p = d.passages?.find((p) => p.id === activePassage);
+    setAnchor(
+      selection ??
+        (p?.text
+          ? {
+              text: [...p.text].slice(0, 20000).join(""),
+              passage_id: p.id,
+              start: 0,
+              end: Math.min(20000, [...p.text].length),
+            }
+          : null),
+    );
+  }
+  const currentNotes = notes.filter(
+    (n) =>
+      n.metadata_json?.source_reference?.locator_json?.passage_id ===
+      activePassage,
+  );
+  const activeIndex = Math.max(
+    0,
+    (d.passages ?? []).findIndex((p) => p.id === activePassage),
+  );
+  function navigatePassage(id: string) {
+    setActivePassage(id);
+    setSelection(null);
+    window.getSelection()?.removeAllRanges();
+    window.document
+      .getElementById(id)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   async function action(fn: () => Promise<void>) {
     setBusy(true);
+    setEditorError("");
     try {
       await fn();
     } catch (e) {
+      setEditorError((e as Error).message);
       onError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function saveSourceNote(): Promise<Note> {
+    if (!note.trim() || (!editing && !anchor))
+      throw new Error("Write a note at a source passage first.");
+    if (editing && note === editing.body) return editing;
+    setBusy(true);
+    try {
+      const saved = await api<Note>(
+        editing ? `notes/${editing.id}` : "notes",
+        editing ? "PATCH" : "POST",
+        editing
+          ? { body: note, version: editing.version }
+          : {
+              body: note,
+              document_id: d.id,
+              selected_text: anchor!.text,
+              locator_json: {
+                passage_id: anchor!.passage_id,
+                start: anchor!.start,
+                end: anchor!.end,
+              },
+            },
+      );
+      buffers.current.delete(
+        editing ? `edit:${editing.id}` : anchorKey(anchor),
+      );
+      setEditing(saved);
+      setNote(saved.body);
+      await onRefresh();
+      return saved;
     } finally {
       setBusy(false);
     }
@@ -1189,6 +1772,16 @@ function Reader({
       <div className="reader-main">
         <div className="reader-toolbar">
           <button onClick={onBack}>← Library</button>
+          <button
+            className="reader-tools-toggle"
+            onClick={() => {
+              setPanelOpen(true);
+              setTab("Highlights");
+            }}
+          >
+            Reader tools
+          </button>
+
           <div>
             <label>
               Size{" "}
@@ -1223,13 +1816,16 @@ function Reader({
         </div>
         <article
           ref={article}
+          className={d.type === "pdf" ? "pdf-document" : undefined}
           onMouseUp={select}
+          onTouchEnd={select}
+          onKeyUp={select}
           style={{ fontSize: size, lineHeight: spacing }}
         >
           <p className="eyebrow">
             {d.publisher || d.type} {d.author && " / " + d.author}
           </p>
-          <h1>{d.title}</h1>
+          <h1 className="document-title">{d.title}</h1>
           <div className="source-line">
             <Status document={d} />
             {d.original_url && (
@@ -1239,11 +1835,31 @@ function Reader({
             )}
           </div>
           {d.type === "pdf" && (
-            <iframe
-              className="pdf-view"
-              title={d.title}
-              src={`/api/v1/documents/${d.id}/file`}
-            />
+            <div className="pdf-original">
+              <p className="reader-section-label">Original PDF</p>
+              <iframe
+                className="pdf-view"
+                title={d.title}
+                src={`/api/v1/documents/${d.id}/file#view=FitH`}
+              />
+              <a
+                href={`/api/v1/documents/${d.id}/file`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open PDF in a full window ↗
+              </a>
+              {!!d.passages?.length && (
+                <div className="pdf-text-intro">
+                  <h2>Extracted text</h2>
+                  <p>
+                    Use the original PDF above for its page layout, titles, and
+                    figures. Extracted text supports highlights and notes;
+                    columns and formatting may differ.
+                  </p>
+                </div>
+              )}
+            </div>
           )}{" "}
           {["queued", "processing"].includes(d.extraction_status) && (
             <p className="notice">
@@ -1280,36 +1896,70 @@ function Reader({
                 disabled={busy}
                 onClick={() =>
                   action(async () => {
-                    await api(`documents/${d.id}/highlights`, "POST", {
-                      selected_text: selection.text,
-                      locator_json: {
-                        passage_id: selection.passage_id,
-                        start: selection.start,
-                        end: selection.end,
-                      },
-                      color: "yellow",
-                    });
+                    const existing = highlights.filter(
+                      (h) =>
+                        h.locator_json.passage_id === selection.passage_id &&
+                        h.locator_json.start === selection.start &&
+                        h.locator_json.end === selection.end &&
+                        h.selected_text === selection.text,
+                    );
+                    if (existing.length) {
+                      for (const h of existing)
+                        await api(`highlights/${h.id}`, "DELETE");
+                    } else
+                      await api(`documents/${d.id}/highlights`, "POST", {
+                        selected_text: selection.text,
+                        locator_json: {
+                          passage_id: selection.passage_id,
+                          start: selection.start,
+                          end: selection.end,
+                        },
+                        color: "yellow",
+                      });
                     setSelection(null);
                     window.getSelection()?.removeAllRanges();
                     await onRefresh();
                   })
                 }
               >
-                Highlight
+                {highlights.some(
+                  (h) =>
+                    h.locator_json.passage_id === selection.passage_id &&
+                    h.locator_json.start === selection.start &&
+                    h.locator_json.end === selection.end &&
+                    h.selected_text === selection.text,
+                )
+                  ? "Remove highlight"
+                  : "Highlight"}
               </button>
+              <button onClick={openNotes}>Add passage note</button>
             </div>
           )}
           {d.passages?.map((p, i) => {
-            const Tag = /^h[1-4]$/.test(p.type)
-              ? "h2"
-              : p.type === "blockquote"
-                ? "blockquote"
-                : "p";
+            const Tag =
+              (
+                {
+                  h1: "h2",
+                  h2: "h3",
+                  h3: "h4",
+                  h4: "h5",
+                  h5: "h6",
+                  h6: "h6",
+                } as Record<string, "h2" | "h3" | "h4" | "h5" | "h6">
+              )[p.type] ?? (p.type === "blockquote" ? "blockquote" : "p");
+            /* Preserve source text and passage IDs for annotation offsets. */
             const marked = highlights.filter(
               (h) => h.locator_json.passage_id === p.id,
             );
             return (
-              <section id={p.id} className="passage" key={p.id}>
+              <section
+                id={p.id}
+                className={`passage passage-${p.type}${d.type === "pdf" ? " pdf-passage" : ""}`}
+                key={p.id}
+              >
+                {p.page != null && (
+                  <p className="reader-section-label">Page {p.page}</p>
+                )}
                 <Tag data-passage={p.id}>
                   {renderHighlights(p.text, marked)}
                 </Tag>
@@ -1347,249 +1997,409 @@ function Reader({
           </p>
         </article>
       </div>
-      <aside className="context">
-        <div className="context-tabs">
-          {["Notes", "Highlights", "AI", "Organize"].map((t) => (
-            <button
-              className={tab === t ? "active" : ""}
-              onClick={() => setTab(t)}
-              key={t}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-        {tab === "Notes" && (
-          <>
-            <h3>Keep your thoughts close.</h3>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                action(async () => {
-                  await api("notes", "POST", { body: note, document_id: d.id });
-                  setNote("");
-                  await onRefresh();
-                });
-              }}
-            >
-              <textarea
-                aria-label="Source note"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="What stands out to you?"
-                required
-              />
-              <button className="primary" disabled={busy}>
-                Save note
+      <nav
+        className="note-checkpoints"
+        aria-label="Reading position and note checkpoints"
+      >
+        <input
+          aria-label="Reading position"
+          type="range"
+          min="0"
+          max={Math.max(0, (d.passages?.length ?? 1) - 1)}
+          value={activeIndex}
+          disabled={!d.passages?.length}
+          onChange={(e) =>
+            navigatePassage(d.passages![Number(e.target.value)].id)
+          }
+        />
+        <span>
+          Passage {d.passages?.length ? activeIndex + 1 : 0}/
+          {d.passages?.length ?? 0}
+        </span>
+        <div className="checkpoint-buttons">
+          {d.passages
+            ?.filter((p) =>
+              notes.some(
+                (n) =>
+                  n.metadata_json?.source_reference?.locator_json
+                    ?.passage_id === p.id,
+              ),
+            )
+            .map((p) => (
+              <button
+                key={p.id}
+                aria-current={p.id === activePassage ? "location" : undefined}
+                aria-label={`Notes at passage ${(d.passages?.indexOf(p) ?? 0) + 1}`}
+                onClick={() => navigatePassage(p.id)}
+              >
+                ● {(d.passages?.indexOf(p) ?? 0) + 1}
               </button>
-            </form>
-            {notes.map((n) => (
-              <div className="context-note" key={n.id}>
-                <p>{n.body}</p>
-                <button
-                  onClick={() =>
-                    action(async () => {
-                      await api(`notes/${n.id}`, "DELETE");
-                      await onRefresh();
-                    })
-                  }
-                >
-                  Delete
-                </button>
-              </div>
             ))}
-          </>
-        )}
-        {tab === "Highlights" && (
-          <>
-            {highlights.map((h) => (
-              <div className="context-note" key={h.id}>
-                <button
-                  onClick={() =>
-                    window.document
-                      .getElementById(h.locator_json.passage_id)
-                      ?.scrollIntoView({ behavior: "smooth" })
+        </div>
+      </nav>
+      <button
+        className="note-fab"
+        aria-label={
+          currentNotes.length
+            ? `Notes here (${currentNotes.length}) or add note`
+            : "Add note here"
+        }
+        aria-expanded={panelOpen}
+        onClick={openNotes}
+        disabled={!d.passages?.some((p) => p.text)}
+      >
+        ✎{currentNotes.length > 0 && <small>{currentNotes.length}</small>}
+      </button>
+      {panelOpen && (
+        <aside
+          className="context note-drawer"
+          role="dialog"
+          aria-label="Source notes editor"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setPanelOpen(false);
+              window.document
+                .querySelector<HTMLButtonElement>(".note-fab")
+                ?.focus();
+            }
+          }}
+        >
+          <button
+            onClick={() => {
+              setPanelOpen(false);
+              window.document
+                .querySelector<HTMLButtonElement>(".note-fab")
+                ?.focus();
+            }}
+          >
+            Close editor
+          </button>
+          <div className="context-tabs">
+            {["Notes", "Highlights", "AI", "Organize"].map((t) => (
+              <button
+                className={tab === t ? "active" : ""}
+                onClick={() => setTab(t)}
+                key={t}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          {tab === "Notes" && (
+            <>
+              <h3>{d.title} — notes</h3>
+              <p>
+                All notes stay in this source notebook, including notes copied
+                to other documents.
+              </p>
+              {currentNotes.length > 0 && (
+                <div aria-label="Notes at current position">
+                  {currentNotes.map((n) => (
+                    <button
+                      key={n.id}
+                      disabled={busy}
+                      onClick={() => editNote(n)}
+                    >
+                      Edit note: {noteSummary(n.body)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {editorError && <p role="alert">{editorError}</p>}
+              <button disabled={busy} onClick={newNote}>
+                New note here
+              </button>
+              {editing?.metadata_json?.source_reference || anchor ? (
+                <ReferenceLink
+                  reference={
+                    editing?.metadata_json?.source_reference ?? {
+                      title: d.title,
+                      original_url: d.original_url,
+                      quoted_text: anchor!.text,
+                      locator_json: {
+                        passage_id: anchor!.passage_id,
+                        start: anchor!.start,
+                        end: anchor!.end,
+                      },
+                    }
                   }
-                >
-                  <mark>{h.selected_text}</mark>
-                </button>
-                <textarea
-                  aria-label="Highlight note"
-                  defaultValue={h.note_text || ""}
-                  onBlur={(e) => {
-                    if (e.target.value !== h.note_text)
-                      action(async () => {
-                        await api(`highlights/${h.id}`, "PATCH", {
-                          version: h.version,
-                          note_text: e.target.value,
-                        });
-                        await onRefresh();
-                      });
+                  onOpenSource={() => {
+                    const id =
+                      editing?.metadata_json?.source_reference?.locator_json
+                        ?.passage_id ?? anchor?.passage_id;
+                    setPanelOpen(false);
+                    if (id) navigatePassage(id);
                   }}
                 />
+              ) : (
+                <p>Select a passage to write a note.</p>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void action(async () => {
+                    await saveSourceNote();
+                  });
+                }}
+              >
+                <NoteEditor
+                  key={editing ? `note:${editing.id}` : anchorKey(anchor)}
+                  label="Source note"
+                  autoFocus
+                  disabled={busy}
+                  value={note}
+                  onChange={setNote}
+                  placeholder="What stands out to you?"
+                  required
+                />
                 <button
-                  onClick={() =>
-                    action(async () => {
-                      await api(`highlights/${h.id}`, "DELETE");
-                      await onRefresh();
-                    })
-                  }
+                  className="primary"
+                  disabled={busy || !note.trim() || (!editing && !anchor)}
                 >
-                  Delete
+                  Save note
                 </button>
-                {h.locator_json.content_hash !== d.content_hash && (
-                  <small>Source changed; verify this passage.</small>
-                )}
-              </div>
-            ))}
-            {!highlights.length && (
-              <p className="subtle">
-                Select text in one passage, then choose Highlight.
-              </p>
-            )}
-          </>
-        )}
-        {tab === "Organize" && (
-          <>
-            <h3>Collections</h3>
-            {collections.map((c) => (
-              <label className="checkbox" key={c.id}>
+              </form>
+              <AddToDraft
+                note={editing}
+                drafts={drafts}
+                disabled={busy || !note.trim() || (!editing && !anchor)}
+                ensureSaved={saveSourceNote}
+                append={async (draft, sourceNote) => {
+                  await api(`notes/${draft.id}/entries`, "POST", {
+                    version: draft.version,
+                    note_id: sourceNote.id,
+                  });
+                  await onRefresh();
+                }}
+              />
+              <h4>All source notes</h4>
+              {notes.map((n) => (
+                <div className="context-note" key={n.id}>
+                  <NoteBody body={n.body} />
+                  <button disabled={busy} onClick={() => editNote(n)}>
+                    Edit note
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id =
+                        n.metadata_json?.source_reference?.locator_json
+                          ?.passage_id;
+                      setPanelOpen(false);
+                      if (id) navigatePassage(id);
+                    }}
+                  >
+                    Go to passage
+                  </button>
+                  <button
+                    onClick={() =>
+                      action(async () => {
+                        await api(`notes/${n.id}`, "DELETE");
+                        if (editing?.id === n.id) {
+                          setEditing(null);
+                          setNote("");
+                        }
+                        await onRefresh();
+                      })
+                    }
+                  >
+                    Delete
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
+          {tab === "Highlights" && (
+            <>
+              {highlights.map((h) => (
+                <div className="context-note" key={h.id}>
+                  <button
+                    onClick={() =>
+                      window.document
+                        .getElementById(h.locator_json.passage_id)
+                        ?.scrollIntoView({ behavior: "smooth" })
+                    }
+                  >
+                    <mark>{h.selected_text}</mark>
+                  </button>
+                  <textarea
+                    aria-label="Highlight note"
+                    defaultValue={h.note_text || ""}
+                    onBlur={(e) => {
+                      if (e.target.value !== h.note_text)
+                        action(async () => {
+                          await api(`highlights/${h.id}`, "PATCH", {
+                            version: h.version,
+                            note_text: e.target.value,
+                          });
+                          await onRefresh();
+                        });
+                    }}
+                  />
+                  <button
+                    onClick={() =>
+                      action(async () => {
+                        await api(`highlights/${h.id}`, "DELETE");
+                        await onRefresh();
+                      })
+                    }
+                  >
+                    Delete
+                  </button>
+                  {h.locator_json.content_hash !== d.content_hash && (
+                    <small>Source changed; verify this passage.</small>
+                  )}
+                </div>
+              ))}
+              {!highlights.length && (
+                <p className="subtle">
+                  Select text in one passage, then choose Highlight.
+                </p>
+              )}
+            </>
+          )}
+          {tab === "Organize" && (
+            <>
+              <h3>Collections</h3>
+              {collections.map((c) => (
+                <label className="checkbox" key={c.id}>
+                  <input
+                    type="checkbox"
+                    checked={d.collections?.some((x) => x.id === c.id) || false}
+                    onChange={(e) =>
+                      action(async () => {
+                        const ids = d.collections?.map((x) => x.id) || [];
+                        onUpdate(
+                          await api<Document>(`documents/${d.id}`, "PATCH", {
+                            version: d.version,
+                            collection_ids: e.target.checked
+                              ? [...ids, c.id]
+                              : ids.filter((id) => id !== c.id),
+                          }),
+                        );
+                        await onRefresh();
+                      })
+                    }
+                  />
+                  {c.name}
+                </label>
+              ))}
+              <label>
+                Tags, separated by commas
                 <input
-                  type="checkbox"
-                  checked={d.collections?.some((x) => x.id === c.id) || false}
-                  onChange={(e) =>
+                  key={d.tags?.map((t) => t.name).join(",")}
+                  defaultValue={d.tags?.map((t) => t.name).join(", ")}
+                  onBlur={(e) =>
                     action(async () => {
-                      const ids = d.collections?.map((x) => x.id) || [];
                       onUpdate(
                         await api<Document>(`documents/${d.id}`, "PATCH", {
                           version: d.version,
-                          collection_ids: e.target.checked
-                            ? [...ids, c.id]
-                            : ids.filter((id) => id !== c.id),
+                          tags: e.target.value
+                            .split(",")
+                            .map((t) => t.trim())
+                            .filter(Boolean),
                         }),
                       );
                       await onRefresh();
                     })
                   }
                 />
-                {c.name}
               </label>
-            ))}
-            <label>
-              Tags, separated by commas
-              <input
-                key={d.tags?.map((t) => t.name).join(",")}
-                defaultValue={d.tags?.map((t) => t.name).join(", ")}
-                onBlur={(e) =>
+              <a
+                href={`/api/v1/documents/${d.id}/file`}
+                download
+                hidden={!d.has_file}
+              >
+                Download original file
+              </a>
+              <button
+                className="danger"
+                onClick={() => {
+                  if (confirm("Delete this source?"))
+                    action(async () => {
+                      await api(`documents/${d.id}`, "DELETE");
+                      await onRefresh();
+                      onBack();
+                    });
+                }}
+              >
+                Delete source
+              </button>
+            </>
+          )}
+          {tab === "AI" && (
+            <>
+              <h3>Think with your source.</h3>
+              <p className="subtle">
+                AI receives selected source passages when you request it. Enable
+                consent in Settings.
+              </p>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  action(async () =>
+                    setAnswer(
+                      await api<Answer>("ai/summarize", "POST", {
+                        document_id: d.id,
+                      }),
+                    ),
+                  )
+                }
+              >
+                Summarize source
+              </button>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
                   action(async () => {
-                    onUpdate(
-                      await api<Document>(`documents/${d.id}`, "PATCH", {
-                        version: d.version,
-                        tags: e.target.value
-                          .split(",")
-                          .map((t) => t.trim())
-                          .filter(Boolean),
+                    setAnswer(
+                      await api<Answer>("ai/ask", "POST", {
+                        document_id: d.id,
+                        question,
+                        conversation_id: answer?.conversation_id,
                       }),
                     );
-                    await onRefresh();
-                  })
-                }
-              />
-            </label>
-            <a
-              href={`/api/v1/documents/${d.id}/file`}
-              download
-              hidden={!d.has_file}
-            >
-              Download original file
-            </a>
-            <button
-              className="danger"
-              onClick={() => {
-                if (confirm("Delete this source?"))
-                  action(async () => {
-                    await api(`documents/${d.id}`, "DELETE");
-                    await onRefresh();
-                    onBack();
+                    setQuestion("");
                   });
-              }}
-            >
-              Delete source
-            </button>
-          </>
-        )}
-        {tab === "AI" && (
-          <>
-            <h3>Think with your source.</h3>
-            <p className="subtle">
-              AI receives selected source passages when you request it. Enable
-              consent in Settings.
-            </p>
-            <button
-              disabled={busy}
-              onClick={() =>
-                action(async () =>
-                  setAnswer(
-                    await api<Answer>("ai/summarize", "POST", {
-                      document_id: d.id,
-                    }),
-                  ),
-                )
-              }
-            >
-              Summarize source
-            </button>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                action(async () => {
-                  setAnswer(
-                    await api<Answer>("ai/ask", "POST", {
-                      document_id: d.id,
-                      question,
-                      conversation_id: answer?.conversation_id,
-                    }),
-                  );
-                  setQuestion("");
-                });
-              }}
-            >
-              <textarea
-                aria-label="Question for this source"
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Ask about this source…"
-                required
-              />
-              <button className="primary" disabled={busy}>
-                {busy ? "Thinking…" : "Ask source"}
-              </button>
-            </form>
-            {answer && (
-              <div className="ai-answer">
-                <p>{answer.message.content}</p>
-                {answer.insufficient_evidence && (
-                  <small>
-                    Available sources do not provide sufficient evidence.
-                  </small>
-                )}
-                {answer.message.citations.map((c, i) => (
-                  <button
-                    key={i}
-                    onClick={() =>
-                      window.document
-                        .getElementById(c.source_locator_json.passage_id)
-                        ?.scrollIntoView({ behavior: "smooth" })
-                    }
-                  >
-                    [{i + 1}] {c.quoted_text}
-                  </button>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-      </aside>
+                }}
+              >
+                <textarea
+                  aria-label="Question for this source"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="Ask about this source…"
+                  required
+                />
+                <button className="primary" disabled={busy}>
+                  {busy ? "Thinking…" : "Ask source"}
+                </button>
+              </form>
+              {answer && (
+                <div className="ai-answer">
+                  <p>{answer.message.content}</p>
+                  {answer.insufficient_evidence && (
+                    <small>
+                      Available sources do not provide sufficient evidence.
+                    </small>
+                  )}
+                  {answer.message.citations.map((c, i) => (
+                    <button
+                      key={i}
+                      onClick={() =>
+                        window.document
+                          .getElementById(c.source_locator_json.passage_id)
+                          ?.scrollIntoView({ behavior: "smooth" })
+                      }
+                    >
+                      [{i + 1}] {c.quoted_text}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </aside>
+      )}
     </div>
   );
 }

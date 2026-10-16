@@ -75,6 +75,36 @@ class SubscriptionMigrationTest extends TestCase
         $this->getJson('/api/v1/documents')->assertOk();
     }
 
+    public function test_migration_keeps_empty_drafts_and_source_reference_snapshots(): void
+    {
+        $this->subscriber();
+        $draft = (string) Str::uuid();
+        $ref = ['title' => 'Original source', 'content_hash' => 'hash', 'quoted_text' => 'café', 'locator_json' => ['passage_id' => 'p0', 'start' => 0, 'end' => 4, 'content_hash' => 'hash']];
+        [$id, $records] = $this->batch(['notes' => [$draft => ['body' => '', 'metadata_json' => ['kind' => 'draft', 'references' => [$ref]]]]]);
+        $this->postJson('/api/v1/migrations/'.$id.'/records', ['records' => $records])->assertSuccessful();
+        $this->postJson('/api/v1/migrations/'.$id.'/complete')->assertOk();
+        $this->getJson('/api/v1/notes')->assertJsonPath('0.body', '')->assertJsonPath('0.metadata_json.kind', 'draft')->assertJsonPath('0.metadata_json.references.0', $ref);
+    }
+
+    public function test_shared_note_identity_and_independent_attachments_survive_migration(): void
+    {
+        $this->subscriber();
+        $key = (string) Str::uuid();
+        $note = (string) Str::uuid();
+        $first = (string) Str::uuid();
+        $second = (string) Str::uuid();
+        $ref = ['title' => 'Source', 'note_key' => $key, 'note_body' => 'Historical text'];
+        [$id, $records] = $this->batch(['notes' => [
+            $first => ['body' => 'Authored', 'metadata_json' => ['kind' => 'draft', 'references' => [$ref]]],
+            $note => ['body' => 'Current shared text', 'metadata_json' => ['note_key' => $key]],
+            $second => ['body' => '', 'metadata_json' => ['kind' => 'draft', 'references' => [$ref]]],
+        ]]);
+        $this->postJson('/api/v1/migrations/'.$id.'/records', ['records' => $records])->assertOk();
+        $result = $this->postJson('/api/v1/migrations/'.$id.'/complete')->assertOk();
+        $result->assertJsonPath('records.notes.'.$note.'.metadata_json.note_key', $key)->assertJsonPath('records.notes.'.$first.'.metadata_json.references.0.note_key', $key)->assertJsonPath('records.notes.'.$second.'.metadata_json.references.0.note_key', $key);
+        $this->assertSame('Current shared text', Note::find($result->json('mappings.notes.'.$note))->body);
+    }
+
     public function test_migration_requires_subscription_and_owner_and_full_manifest(): void
     {
         $user = $this->subscriber();
@@ -102,7 +132,7 @@ class SubscriptionMigrationTest extends TestCase
         $tag = (string) Str::uuid();
         $progress = (string) Str::uuid();
         $bytes = 'Original UTF-8 file café';
-        $payloads = ['collections' => [$group => ['name' => 'Reading']], 'tags' => [$tag => ['name' => 'Ideas']], 'documents' => [$doc => ['title' => 'Local café', 'type' => 'text', 'captured_at' => now()->toISOString(), 'extraction_status' => 'ready', 'reading_status' => 'reading', 'archived' => false, 'extracted_text' => 'Local café', 'passages' => [['id' => 'local-p0', 'type' => 'p', 'text' => 'Local café']], 'content_hash' => 'original-hash', 'collection_ids' => [$group], 'tag_ids' => [$tag], 'custom' => ['preserve' => true]]], 'highlights' => [$highlight => ['document_id' => $doc, 'selected_text' => 'café', 'locator_json' => ['passage_id' => 'local-p0', 'start' => 6, 'end' => 10, 'content_hash' => 'original-hash'], 'color' => 'yellow']], 'notes' => [$note => ['body' => 'My note', 'document_id' => $doc, 'highlight_id' => $highlight]], 'reading_progress' => [$progress => ['document_id' => $doc, 'progress_value' => 0.4, 'position_data_json' => ['passage_id' => 'local-p0']]]];
+        $payloads = ['collections' => [$group => ['name' => 'Reading']], 'tags' => [$tag => ['name' => 'Ideas']], 'documents' => [$doc => ['title' => 'Local café', 'type' => 'text', 'captured_at' => now()->toISOString(), 'extraction_status' => 'ready', 'reading_status' => 'reading', 'archived' => false, 'extracted_text' => 'Local café', 'passages' => [['id' => 'local-p0', 'type' => 'p', 'text' => 'Local café']], 'content_hash' => 'original-hash', 'collection_ids' => [$group], 'tag_ids' => [$tag], 'custom' => ['preserve' => true]]], 'highlights' => [$highlight => ['document_id' => $doc, 'selected_text' => 'café', 'locator_json' => ['passage_id' => 'local-p0', 'start' => 6, 'end' => 10, 'content_hash' => 'original-hash'], 'color' => 'yellow', 'metadata_json' => ['removed' => true]]], 'notes' => [$note => ['body' => 'My note', 'document_id' => $doc, 'highlight_id' => $highlight]], 'reading_progress' => [$progress => ['document_id' => $doc, 'progress_value' => 0.4, 'position_data_json' => ['passage_id' => 'local-p0']]]];
         [$id,$records,$start] = $this->batch($payloads, [$doc => $bytes]);
         $this->postJson('/api/v1/migrations/'.$id.'/records', ['records' => $records])->assertOk();
         $this->postJson('/api/v1/migrations/'.$id.'/complete')->assertConflict();
@@ -110,6 +140,8 @@ class SubscriptionMigrationTest extends TestCase
         $this->post('/api/v1/migrations/'.$id.'/files/'.$doc, ['file' => UploadedFile::fake()->createWithContent('original.txt', $bytes)], ['Accept' => 'application/json'])->assertOk();
         $response = $this->postJson('/api/v1/migrations/'.$id.'/complete')->assertOk()->assertJsonPath('status', 'completed');
         $remote = $response->json('mappings.documents.'.$doc);
+        $response->assertJsonPath('records.highlights.'.$highlight.'.metadata_json.removed', true);
+        $this->getJson('/api/v1/highlights')->assertExactJson([]);
         $this->assertDatabaseHas('notes', ['user_id' => $user->id, 'document_id' => $remote, 'body' => 'My note']);
         $this->assertDatabaseHas('reading_progress', ['document_id' => $remote, 'progress_value' => 0.4]);
         $this->assertSame('Local café', Document::find($remote)->passages[0]['text']);

@@ -8,6 +8,9 @@ import 'api.dart';
 import 'mode.dart';
 import 'local_content.dart';
 import 'migration.dart';
+import 'shared_notes.dart';
+
+import 'package:uuid/uuid.dart';
 
 class WorkspaceRepository {
   final WorkspaceApi api;
@@ -166,6 +169,20 @@ class WorkspaceRepository {
     editable();
     await invalidateSnapshot();
     await store.db.transaction((tx) async {
+      if (entity == 'notes' && type == 'update_note') {
+        final rows = await tx.query(
+          'records',
+          where: 'entity=? AND id=?',
+          whereArgs: [entity, record['id']],
+        );
+        if (rows.isEmpty ||
+            jsonDecode(rows.single['payload'] as String)['version'] !=
+                record['version'] - 1) {
+          throw StateError(
+            'This document changed. Your edit has not been saved.',
+          );
+        }
+      }
       await store.writeRecord(tx, entity, {...record, 'local_dirty': true});
       await tx.insert('metadata', {
         'key': 'dirty',
@@ -214,34 +231,381 @@ class WorkspaceRepository {
     return (await store.get('documents', record['id'] as int))!;
   }
 
-  Future<void> createNote(
+  Future<Map<String, dynamic>> createNote(
     String body, {
     int? documentId,
     int? highlightId,
+    Map<String, dynamic>? sourceReference,
   }) async {
+    if (sourceReference != null) {
+      final doc = documentId == null
+          ? null
+          : await store.get('documents', documentId);
+      final locator = sourceReference['locator_json'];
+      final passages = doc?['passages'] as List? ?? [];
+      final matches = passages.where((p) => p['id'] == locator?['passage_id']);
+      final start = locator?['start'], end = locator?['end'];
+      if (matches.isEmpty ||
+          start is! int ||
+          end is! int ||
+          start < 0 ||
+          end <= start) {
+        throw ArgumentError('Select a passage in this source.');
+      }
+      final chars = (matches.first['text'] as String).runes.toList();
+      if (end > chars.length ||
+          String.fromCharCodes(chars.sublist(start, end)) !=
+              sourceReference['quoted_text']) {
+        throw ArgumentError('Selection does not match the source.');
+      }
+      sourceReference = {
+        ...sourceReference,
+        'title': doc!['title'],
+        'original_url': doc['original_url'],
+        'content_hash': doc['content_hash'],
+        'locator_json': {
+          ...locator as Map,
+          'content_hash': doc['content_hash'],
+        },
+      };
+    }
     final payload = {
       'body': body,
       'document_id': ?documentId,
       'highlight_id': ?highlightId,
+      'metadata_json': {
+        'note_key': const Uuid().v4(),
+        'source_reference': ?sourceReference,
+      },
     };
-    await stage('create_note', 'notes', {
+    final record = <String, dynamic>{
       'id': temporaryId(),
       ...payload,
       'version': 1,
-    }, payload);
+    };
+    await stage('create_note', 'notes', record, payload);
+    return record;
   }
 
-  Future<void> updateNote(Map<String, dynamic> note, String body) => stage(
-    'update_note',
-    'notes',
-    {...note, 'body': body, 'version': note['version'] + 1},
-    {'entity_id': note['id'], 'version': note['version'], 'body': body},
-  );
+  Future<Map<String, dynamic>> createDraft({
+    String title = 'Untitled document',
+  }) async {
+    if (title.trim().isEmpty || title.runes.length > 255) {
+      throw ArgumentError('Choose a document title up to 255 characters.');
+    }
+    final record = <String, dynamic>{
+      'id': temporaryId(),
+      'title': title.trim(),
+      'body': '',
+      'metadata_json': {'kind': 'draft', 'references': []},
+      'version': 1,
+    };
+    await stage('create_note', 'notes', record, {});
+    return record;
+  }
+
+  Future<void> updateNote(
+    Map<String, dynamic> note,
+    String body, {
+    String? title,
+  }) async {
+    final current = await store.get('notes', note['id']);
+    if (current == null || current['version'] != note['version']) {
+      throw StateError(
+        'This document changed. Your edit has not been saved; copy it before reopening.',
+      );
+    }
+    if (current['metadata_json']?['kind'] != 'draft' && body.trim().isEmpty) {
+      throw ArgumentError('A note needs text.');
+    }
+    if (title != null && title.runes.length > 255) {
+      throw ArgumentError('Title is too long.');
+    }
+    if (body.runes.length > 100000) {
+      throw ArgumentError('Document is too long.');
+    }
+    if (current['metadata_json']?['kind'] != 'draft' && title != null) {
+      throw ArgumentError('Notes are edited by content only.');
+    }
+    final metadata = Map<String, dynamic>.from(current['metadata_json'] ?? {});
+    if (metadata['kind'] != 'draft') {
+      metadata['note_key'] ??= await store.identity('notes', current['id']);
+      await adoptLegacyAttachments({...current, 'metadata_json': metadata});
+    } else {
+      metadata['legacy_body'] ??= current['body'];
+      metadata['references'] = [
+        for (final ref in metadata['references'] as List? ?? [])
+          {...ref as Map, 'legacy_embedded': false},
+      ];
+    }
+    await stage('update_note', 'notes', {
+      ...current,
+      'metadata_json': metadata,
+      'body': body,
+      'title': ?title,
+      'version': current['version'] + 1,
+    }, {});
+  }
+
+  Future<void> appendSourceNote(
+    Map<String, dynamic> draft,
+    Map<String, dynamic> note,
+  ) async {
+    final current = await store.get('notes', draft['id']);
+    final sourceNote = await store.get('notes', note['id']);
+    if (current == null ||
+        sourceNote == null ||
+        current['metadata_json']?['kind'] != 'draft' ||
+        sourceNote['document_id'] == null) {
+      throw ArgumentError('Choose a source note and a draft.');
+    }
+    if (current['version'] != draft['version']) {
+      throw StateError('Draft changed; choose it again.');
+    }
+    final source = await store.get('documents', sourceNote['document_id']);
+    if (source == null) throw StateError('Source is unavailable.');
+    final reference = <String, dynamic>{
+      ...?sourceNote['metadata_json']?['source_reference']
+          as Map<String, dynamic>?,
+      'title':
+          sourceNote['metadata_json']?['source_reference']?['title'] ??
+          source['title'],
+      'original_url':
+          sourceNote['metadata_json']?['source_reference']?['original_url'] ??
+          source['original_url'],
+      'content_hash':
+          sourceNote['metadata_json']?['source_reference']?['content_hash'] ??
+          source['content_hash'],
+      'note_body': sourceNote['body'],
+    };
+    final noteKey =
+        sourceNote['metadata_json']?['note_key'] ??
+        await store.identity('notes', sourceNote['id']);
+    if (sourceNote['metadata_json']?['note_key'] == null) {
+      await stage('update_note', 'notes', {
+        ...sourceNote,
+        'version': sourceNote['version'] + 1,
+        'metadata_json': {
+          ...?sourceNote['metadata_json'] as Map?,
+          'note_key': noteKey,
+        },
+      }, {});
+    }
+    reference.remove('quoted_text');
+    reference['note_key'] = noteKey;
+    if ((current['metadata_json']?['references'] as List? ?? []).any(
+      (r) => r['note_key'] == noteKey,
+    )) {
+      return;
+    }
+    await stage('update_note', 'notes', {
+      ...current,
+      'version': current['version'] + 1,
+      'metadata_json': {
+        ...current['metadata_json'] as Map,
+        'references': [
+          ...?current['metadata_json']?['references'] as List?,
+          reference,
+        ],
+      },
+    }, {});
+  }
+
+  Future<void> adoptLegacyAttachments(Map<String, dynamic> note) async {
+    final all = await store.all('notes');
+    for (final draft in all.where(
+      (n) => n['metadata_json']?['kind'] == 'draft',
+    )) {
+      var changed = false;
+      final refs = [
+        for (final raw in draft['metadata_json']?['references'] as List? ?? [])
+          Map<String, dynamic>.from(raw),
+      ];
+      for (final ref in refs) {
+        if (ref['note_key'] != null ||
+            ref['historical_only'] == true ||
+            !legacyNoteMatches(ref, note)) {
+          continue;
+        }
+        final matches = all.where((n) => legacyNoteMatches(ref, n)).toList();
+        if (matches.length == 1 && matches.single['id'] == note['id']) {
+          ref['note_key'] = note['metadata_json']['note_key'];
+          ref['legacy_embedded'] = true;
+        } else {
+          ref['historical_only'] = true;
+        }
+        changed = true;
+      }
+      if (changed) {
+        await stage('update_note', 'notes', {
+          ...draft,
+          'version': draft['version'] + 1,
+          'metadata_json': {
+            ...draft['metadata_json'] as Map,
+            'references': refs,
+          },
+        }, {});
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>> duplicateNote(
+    Map<String, dynamic> note, {
+    Map<String, dynamic>? draft,
+    int? referenceIndex,
+    String? body,
+  }) async {
+    editable();
+    if (body != null && (body.trim().isEmpty || body.runes.length > 100000)) {
+      throw ArgumentError('A note needs text up to 100000 characters.');
+    }
+    final current = await store.get('notes', note['id']);
+    if (current == null || current['version'] != note['version']) {
+      throw StateError('Note changed; reopen it.');
+    }
+    if (current['metadata_json']?['kind'] == 'draft') {
+      throw ArgumentError('Choose a note.');
+    }
+    Map<String, dynamic>? destination;
+    List<Map<String, dynamic>>? refs;
+    if (draft != null) {
+      destination = await store.get('notes', draft['id']);
+      if (destination == null || destination['version'] != draft['version']) {
+        throw StateError('Document changed; reopen it.');
+      }
+      refs = [
+        for (final ref
+            in destination['metadata_json']?['references'] as List? ?? [])
+          Map<String, dynamic>.from(ref),
+      ];
+      if (referenceIndex == null ||
+          referenceIndex < 0 ||
+          referenceIndex >= refs.length ||
+          attachedNote(refs[referenceIndex], await store.all('notes'))?['id'] !=
+              current['id']) {
+        throw ArgumentError('Attachment does not match the note.');
+      }
+    }
+    final key =
+        current['metadata_json']?['note_key'] ??
+        await store.identity('notes', current['id']);
+    if (current['metadata_json']?['note_key'] == null) {
+      await stage('update_note', 'notes', {
+        ...current,
+        'version': current['version'] + 1,
+        'metadata_json': {
+          ...?current['metadata_json'] as Map?,
+          'note_key': key,
+        },
+      }, {});
+    }
+    await adoptLegacyAttachments({
+      ...current,
+      'metadata_json': {...?current['metadata_json'] as Map?, 'note_key': key},
+    });
+    if (destination != null) {
+      destination = await store.get('notes', destination['id']);
+      refs = [
+        for (final ref
+            in destination!['metadata_json']?['references'] as List? ?? [])
+          Map<String, dynamic>.from(ref),
+      ];
+    }
+    final copy = <String, dynamic>{
+      'id': temporaryId(),
+      'body': body ?? current['body'],
+      'version': 1,
+      'document_id': ?current['document_id'],
+      'highlight_id': ?current['highlight_id'],
+      'metadata_json': {
+        'note_key': const Uuid().v4(),
+        if (current['metadata_json']?['source_reference'] != null)
+          'source_reference': current['metadata_json']['source_reference'],
+      },
+    };
+    await invalidateSnapshot();
+    final target = destination;
+    final sourceVersion =
+        current['version'] +
+        (current['metadata_json']?['note_key'] == null ? 1 : 0);
+    await store.db.transaction((tx) async {
+      final sourceRows = await tx.query(
+        'records',
+        where: 'entity=? AND id=?',
+        whereArgs: ['notes', current['id']],
+      );
+      if (sourceRows.isEmpty ||
+          jsonDecode(sourceRows.single['payload'] as String)['version'] !=
+              sourceVersion) {
+        throw StateError('Note changed; reopen it.');
+      }
+      // Recheck the target inside the same transaction as cloning/relinking.
+      if (target != null) {
+        final rows = await tx.query(
+          'records',
+          where: 'entity=? AND id=?',
+          whereArgs: ['notes', target['id']],
+        );
+        if (jsonDecode(rows.single['payload'] as String)['version'] !=
+            target['version']) {
+          throw StateError('Document changed; reopen it.');
+        }
+        refs![referenceIndex!] = {
+          ...refs[referenceIndex],
+          'note_key': copy['metadata_json']['note_key'],
+        };
+        await store.writeRecord(tx, 'notes', {
+          ...target,
+          'version': target['version'] + 1,
+          'local_dirty': true,
+          'metadata_json': {
+            ...target['metadata_json'] as Map,
+            'references': refs,
+          },
+        });
+      }
+      await store.writeRecord(tx, 'notes', {...copy, 'local_dirty': true});
+      await tx.insert('metadata', {
+        'key': 'dirty',
+        'value': 'true',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+    return copy;
+  }
+
   Future<void> highlight(
     int documentId,
     String text,
     Map<String, dynamic> locator,
   ) async {
+    final matches = (await store.all('highlights')).where(
+      (h) =>
+          h['document_id'] == documentId &&
+          h['metadata_json']?['removed'] != true &&
+          h['selected_text'] == text &&
+          h['locator_json']['passage_id'] == locator['passage_id'] &&
+          h['locator_json']['start'] == locator['start'] &&
+          h['locator_json']['end'] == locator['end'],
+    );
+    if (matches.isNotEmpty) {
+      editable();
+      await invalidateSnapshot();
+      await store.db.transaction((tx) async {
+        for (final h in matches) {
+          await store.writeRecord(tx, 'highlights', {
+            ...h,
+            'version': h['version'] + 1,
+            'local_dirty': true,
+            'metadata_json': {...?h['metadata_json'] as Map?, 'removed': true},
+          });
+        }
+        await tx.insert('metadata', {
+          'key': 'dirty',
+          'value': 'true',
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      });
+      return;
+    }
     final payload = {
       'document_id': documentId,
       'selected_text': text,

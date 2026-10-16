@@ -1,10 +1,903 @@
+import { fillRich, selectRich } from "./test-editor";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import App from "./App";
 import { renderHighlights } from "./highlights";
-import type { Highlight } from "./types";
+import type { Document, Highlight, Note } from "./types";
+function workspaceFixture(
+  initialHighlights: Highlight[] = [],
+  initialNotes: Note[] = [],
+  sourceOverrides: Partial<Document> = {},
+  failFirstAppend = false,
+) {
+  const source = {
+    id: 7,
+    title: "Research source",
+    type: "text",
+    extraction_status: "ready",
+    reading_status: "unread",
+    archived: false,
+    version: 1,
+    content_hash: "hash",
+    captured_at: "2026-10-15",
+    passages: [{ id: "p0", type: "p", text: "😀 café source" }],
+    ...sourceOverrides,
+  };
+  let highlights = initialHighlights;
+  let notes = initialNotes;
+  let nextNoteId = 100;
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const path = String(url),
+      method = init?.method || "GET";
+    if (path.includes("csrf-cookie"))
+      return new Response(null, { status: 204 });
+    if (path.endsWith("/me"))
+      return new Response(
+        JSON.stringify({
+          id: 1,
+          name: "Reader",
+          entitlement: { active: true, ends_at: "2099-01-01T00:00:00Z" },
+        }),
+      );
+    if (path.endsWith("/documents/7/progress"))
+      return new Response(JSON.stringify({ version: 0, progress_value: 0 }));
+    if (path.endsWith("/documents/7"))
+      return new Response(JSON.stringify(source));
+    if (path.includes("/documents?"))
+      return new Response(JSON.stringify({ data: [source], last_page: 1 }));
+    if (path.match(/highlights\/\d+$/) && method === "DELETE") {
+      highlights = highlights.filter((h) => !path.endsWith("/" + h.id));
+      return new Response(null, { status: 204 });
+    }
+    if (path.endsWith("/highlights"))
+      return new Response(JSON.stringify(highlights));
+    if (path.endsWith("/notes") && method === "POST") {
+      const payload = JSON.parse(init?.body as string);
+      const saved = {
+        ...payload,
+        id: nextNoteId++,
+        version: 1,
+        metadata_json:
+          payload.kind === "draft"
+            ? { kind: "draft", references: [] }
+            : payload.locator_json
+              ? {
+                  source_reference: {
+                    title: source.title,
+                    content_hash: source.content_hash,
+                    quoted_text: payload.selected_text,
+                    locator_json: payload.locator_json,
+                  },
+                }
+              : {},
+      };
+      notes = [...notes, saved];
+      return new Response(JSON.stringify(saved), { status: 201 });
+    }
+    if (path.match(/notes\/\d+\/duplicate$/) && method === "POST") {
+      const payload = JSON.parse(init?.body as string);
+      const original = notes.find(
+        (n) => n.id === Number(path.split("/").at(-2)),
+      )!;
+      const copy = {
+        ...original,
+        id: nextNoteId++,
+        version: 1,
+        metadata_json: {
+          ...original.metadata_json,
+          note_key: "copy-" + nextNoteId,
+        },
+      };
+      notes = [...notes, copy].map((n) =>
+        n.id !== payload.draft_id
+          ? n
+          : {
+              ...n,
+              version: n.version + 1,
+              metadata_json: {
+                ...n.metadata_json,
+                references: n.metadata_json!.references!.map((ref, i) =>
+                  i === payload.reference_index
+                    ? { ...ref, note_key: copy.metadata_json.note_key }
+                    : ref,
+                ),
+              },
+            },
+      );
+      return new Response(JSON.stringify({ note: copy }), { status: 201 });
+    }
+    if (path.match(/notes\/\d+\/entries$/) && method === "POST") {
+      if (failFirstAppend) {
+        failFirstAppend = false;
+        return new Response(JSON.stringify({ message: "Copy unavailable" }), {
+          status: 503,
+        });
+      }
+      const payload = JSON.parse(init?.body as string);
+      const id = Number(path.split("/").at(-2));
+      const draft = notes.find((n) => n.id === id)!;
+      const sourceNote = notes.find((n) => n.id === payload.note_id)!;
+      if (draft.version !== payload.version)
+        return new Response(JSON.stringify({ message: "Conflict" }), {
+          status: 409,
+        });
+      const saved = {
+        ...draft,
+        metadata_json: {
+          ...draft.metadata_json,
+          references: [
+            ...(draft.metadata_json?.references ?? []),
+            {
+              ...sourceNote.metadata_json?.source_reference,
+              title:
+                sourceNote.metadata_json?.source_reference?.title ??
+                source.title,
+              note_body: sourceNote.body,
+              note_key: sourceNote.metadata_json?.note_key,
+            },
+          ],
+        },
+        version: draft.version + 1,
+      };
+      notes = notes.map((n) => (n.id === id ? saved : n));
+      return new Response(JSON.stringify(saved));
+    }
+    if (path.match(/notes\/\d+$/) && method === "PATCH") {
+      const payload = JSON.parse(init?.body as string);
+      const current = notes.find((n) => path.endsWith("/" + n.id))!;
+      if (current.version !== payload.version)
+        return new Response(JSON.stringify({ message: "Conflict" }), {
+          status: 409,
+        });
+      const saved = { ...current, ...payload, version: current.version + 1 };
+      notes = notes.map((n) => (n.id === saved.id ? saved : n));
+      return new Response(JSON.stringify(saved));
+    }
+    if (path.endsWith("/notes")) return new Response(JSON.stringify(notes));
+    return new Response("[]");
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+function selectPassage(element: Element) {
+  const range = document.createRange();
+  const mark = element.querySelector("mark");
+  if (mark) range.selectNodeContents(mark);
+  else {
+    range.setStart(element.firstChild!, 3);
+    range.setEnd(element.firstChild!, 7);
+  }
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.mouseUp(element);
+}
 afterEach(() => vi.unstubAllGlobals());
 describe("Reading workspace", () => {
+  it("shows note-only documents and reveals original text only through See reference", async () => {
+    const original =
+      "A private original passage that must not be copied into documents";
+    workspaceFixture(
+      [],
+      [
+        {
+          id: 9,
+          document_id: 7,
+          body: "My note only",
+          version: 1,
+          metadata_json: {
+            note_key: "shared",
+            source_reference: {
+              title: "Research source",
+              quoted_text: original,
+              locator_json: { passage_id: "p0", start: 0, end: 5 },
+            },
+          },
+        },
+        {
+          id: 20,
+          title: "New writing",
+          body: "",
+          version: 2,
+          metadata_json: {
+            kind: "draft",
+            references: [
+              {
+                title: "Research source",
+                note_key: "shared",
+                note_body: "My note only",
+              },
+            ],
+          },
+        },
+      ],
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Documents/ }));
+    expect(screen.queryByText(original)).not.toBeInTheDocument();
+    await screen.findByRole("heading", { name: "New writing" });
+    const documentCard = within(
+      screen
+        .getByRole("heading", { name: "New writing" })
+        .closest(".note-card") as HTMLElement,
+    );
+    expect(documentCard.getByText("My note only")).toBeInTheDocument();
+    fireEvent.click(
+      documentCard.getByRole("button", { name: "See reference" }),
+    );
+    expect(documentCard.getByText(original)).toBeInTheDocument();
+    fireEvent.click(
+      documentCard.getByRole("button", { name: "See reference" }),
+    );
+    expect(screen.queryByText(original)).not.toBeInTheDocument();
+    fireEvent.click(documentCard.getByRole("button", { name: "Edit note" }));
+    expect(screen.queryByText(original)).not.toBeInTheDocument();
+    const form = screen
+      .getByRole("textbox", { name: "Note text" })
+      .closest("form")!;
+    fireEvent.click(
+      within(form).getByRole("button", { name: "See reference" }),
+    );
+    expect(within(form).getByText(original)).toBeInTheDocument();
+  });
+
+  it("edits shared note content globally and duplicates only the selected document attachment", async () => {
+    const reference = {
+      title: "Research source",
+      note_key: "shared",
+      note_body: "Original thought",
+    };
+    workspaceFixture(
+      [],
+      [
+        {
+          id: 9,
+          document_id: 7,
+          body: "Original thought",
+          version: 1,
+          metadata_json: {
+            note_key: "shared",
+            source_reference: { title: "Research source" },
+          },
+        },
+        {
+          id: 20,
+          title: "First document",
+          body: "Authored introduction",
+          version: 2,
+          metadata_json: { kind: "draft", references: [reference] },
+        },
+        {
+          id: 21,
+          title: "Second document",
+          body: "",
+          version: 2,
+          metadata_json: { kind: "draft", references: [reference] },
+        },
+      ],
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Documents/ }));
+    await screen.findByRole("heading", { name: "First document" });
+    const card = (name: string) =>
+      within(
+        screen
+          .getByRole("heading", { name })
+          .closest(".note-card") as HTMLElement,
+      );
+    fireEvent.click(
+      card("First document").getByRole("button", { name: "Edit note" }),
+    );
+    expect(
+      screen.queryByRole("textbox", { name: "Document title" }),
+    ).not.toBeInTheDocument();
+    fillRich(
+      screen.getByRole("textbox", { name: "Note text" }),
+      "Shared update",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save edit" }));
+    await waitFor(() =>
+      expect(
+        card("Second document").getByText("Shared update"),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      card("First document").getByText("Shared update"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
+    fireEvent.click(
+      card("First document").getByRole("button", {
+        name: "Duplicate for this document",
+      }),
+    );
+    await screen.findByRole("textbox", { name: "Note text" });
+    fillRich(
+      screen.getByRole("textbox", { name: "Note text" }),
+      "Independent update",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save edit" }));
+    await waitFor(() =>
+      expect(
+        card("First document").getByText("Independent update"),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      card("Second document").getByText("Shared update"),
+    ).toBeInTheDocument();
+    expect(
+      card("First document").getByText("Authored introduction"),
+    ).toBeInTheDocument();
+  });
+
+  it("preserves heading hierarchy and exact PDF passage text and locators", async () => {
+    const text = "First line\nSecond line  with spacing";
+    workspaceFixture([], [], {
+      type: "pdf",
+      passages: [
+        { id: "title", type: "h1", text: "Document heading" },
+        { id: "subtitle", type: "h2", text: "Document subtitle" },
+        { id: "section", type: "h3", text: "Section heading" },
+        { id: "page2", type: "p", page: 2, text },
+        { id: "quote", type: "blockquote", text: "A quotation" },
+      ],
+    });
+    const { container } = render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research source/ }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Research source", level: 1 }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Document heading", level: 2 }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Document subtitle", level: 3 }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Section heading", level: 4 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Page 2")).toBeInTheDocument();
+    expect(container.querySelector('[data-passage="page2"]')?.textContent).toBe(
+      text,
+    );
+    expect(container.querySelector("#quote blockquote")?.textContent).toBe(
+      "A quotation",
+    );
+    expect(container.querySelector("iframe")).toHaveAttribute(
+      "src",
+      "/api/v1/documents/7/file#view=FitH",
+    );
+    expect(
+      screen.getByRole("link", { name: /Open PDF in a full window/ }),
+    ).toHaveAttribute("href", "/api/v1/documents/7/file");
+    expect(
+      screen.getByRole("heading", { name: "Extracted text" }),
+    ).toBeInTheDocument();
+  });
+
+  it("reselecting a highlight removes all exact duplicates without posting another", async () => {
+    const h = {
+      id: 1,
+      document_id: 7,
+      selected_text: "café",
+      color: "yellow",
+      version: 1,
+      locator_json: {
+        passage_id: "p0",
+        start: 2,
+        end: 6,
+        content_hash: "hash",
+      },
+    };
+    const fetchMock = workspaceFixture([h, { ...h, id: 2 }]);
+    const { container } = render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research source/ }),
+    );
+    await screen.findByRole("button", { name: "Add note here" });
+    selectPassage(container.querySelector("[data-passage]")!);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove highlight" }),
+    );
+    await waitFor(() => expect(container.querySelector("mark")).toBeNull());
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url).includes("highlights/") && init?.method === "DELETE",
+      ),
+    ).toHaveLength(2);
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "POST"),
+    ).toBe(false);
+  });
+
+  it("creates passage notes with Unicode source offsets and no standalone note action", async () => {
+    const fetchMock = workspaceFixture();
+    const { container } = render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research source/ }),
+    );
+    await screen.findByRole("button", { name: "Add note here" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    selectPassage(container.querySelector("[data-passage]")!);
+    fireEvent.click(screen.getByRole("button", { name: "Add passage note" }));
+    expect(screen.getByRole("button", { name: "Save note" })).toBeDisabled();
+    fillRich(screen.getByLabelText("Source note"), "Future quotation");
+    const input = screen.getByLabelText("Source note");
+    selectRich(input, 0, 6);
+    fireEvent.click(screen.getByRole("button", { name: "Bold" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith("/notes") && init?.method === "POST",
+        ),
+      ).toBe(true),
+    );
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith("/notes") && init?.method === "POST",
+    )!;
+    expect(JSON.parse(call[1]!.body as string)).toMatchObject({
+      body: "**Future** quotation",
+      document_id: 7,
+      selected_text: "café",
+      locator_json: { passage_id: "p0", start: 2, end: 6 },
+    });
+    expect(
+      screen.queryByRole("button", { name: "Create note" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Inbox/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens a quiet floating editor, keeps unsaved text and anchors a note to the visible passage", async () => {
+    const fetchMock = workspaceFixture();
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research source/ }),
+    );
+    const fab = await screen.findByRole("button", { name: "Add note here" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(fab);
+    fillRich(screen.getByLabelText("Source note"), "A thought here");
+    fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
+    fireEvent.click(fab);
+    expect(screen.getByLabelText("Source note")).toHaveTextContent(
+      "A thought here",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith("/notes") && init?.method === "POST",
+        ),
+      ).toBe(true),
+    );
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith("/notes") && init?.method === "POST",
+    )!;
+    expect(JSON.parse(call[1]!.body as string)).toMatchObject({
+      document_id: 7,
+      selected_text: "😀 café source",
+      locator_json: { passage_id: "p0", start: 0, end: 13 },
+    });
+  });
+
+  it("navigates note checkpoints and edits the source note with optimistic versions", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const fetchMock = workspaceFixture(
+      [],
+      [
+        {
+          id: 9,
+          document_id: 7,
+          body: "Remember this",
+          version: 3,
+          metadata_json: {
+            source_reference: {
+              title: "Research source",
+              locator_json: { passage_id: "p1", start: 0, end: 4 },
+            },
+          },
+        },
+      ],
+      {
+        passages: [
+          { id: "p0", type: "p", text: "Start" },
+          { id: "p1", type: "p", text: "Text" },
+        ],
+      },
+    );
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research source/ }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Notes at passage 2" }),
+    );
+    expect(scroll).toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Notes here (1) or add note" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit note: Remember this" }),
+    );
+    fillRich(screen.getByLabelText("Source note"), "Updated thought");
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith("/notes/9") && init?.method === "PATCH",
+        ),
+      ).toBe(true),
+    );
+    const patch = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith("/notes/9") && init?.method === "PATCH",
+    )!;
+    expect(JSON.parse(patch[1]!.body as string)).toEqual({
+      body: "Updated thought",
+      version: 3,
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save note" })).toBeEnabled(),
+    );
+    fillRich(screen.getByLabelText("Source note"), "Updated again");
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH"),
+      ).toHaveLength(2),
+    );
+    const patches = fetchMock.mock.calls.filter(
+      ([, init]) => init?.method === "PATCH",
+    );
+    expect(JSON.parse(patches[1][1]!.body as string).version).toBe(4);
+  });
+
+  it("copies a saved note to multiple documents from its reader editor", async () => {
+    const fetchMock = workspaceFixture(
+      [],
+      [
+        {
+          id: 9,
+          document_id: 7,
+          body: "Keep in source notebook",
+          version: 2,
+          metadata_json: {
+            source_reference: {
+              title: "Research source",
+              locator_json: { passage_id: "p0", start: 0, end: 1 },
+            },
+          },
+        },
+        {
+          id: 20,
+          title: "First article",
+          body: "",
+          version: 4,
+          metadata_json: { kind: "draft" },
+        },
+        {
+          id: 21,
+          title: "Second article",
+          body: "",
+          version: 1,
+          metadata_json: { kind: "draft" },
+        },
+      ],
+    );
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research source/ }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Notes here (1) or add note" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Edit note: Keep in source notebook",
+      }),
+    );
+    for (const id of [20, 21]) {
+      fireEvent.change(screen.getByLabelText("Destination draft"), {
+        target: { value: String(id) },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(([url]) =>
+            String(url).endsWith(`/notes/${id}/entries`),
+          ),
+        ).toBe(true),
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Add to draft" }),
+        ).toBeEnabled(),
+      );
+    }
+    const entries = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith("/entries"),
+    );
+    expect(entries.map(([, init]) => JSON.parse(init!.body as string))).toEqual(
+      [
+        { version: 4, note_id: 9 },
+        { version: 1, note_id: 9 },
+      ],
+    );
+    expect(
+      screen.getByRole("heading", { name: "Research source — notes" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Source note")).toHaveTextContent(
+      "Keep in source notebook",
+    );
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE"),
+    ).toBe(false);
+  });
+
+  it("opens a blank note after saving, and requires explicit editing at the checkpoint", async () => {
+    const fetchMock = workspaceFixture();
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research source/ }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add note here" }),
+    );
+    fillRich(screen.getByLabelText("Source note"), "First thought");
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save note" })).toBeEnabled(),
+    );
+    await screen.findByRole("button", { name: "Edit note: First thought" });
+    fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Notes here (1) or add note" }),
+    );
+    expect(screen.getByLabelText("Source note")).toHaveTextContent("");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit note: First thought" }),
+    );
+    expect(screen.getByLabelText("Source note")).toHaveTextContent(
+      "First thought",
+    );
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/notes") && init?.method === "POST",
+      ),
+    ).toHaveLength(1);
+  });
+  it("saves a new note and creates its destination without moving it out of the source notebook", async () => {
+    const fetchMock = workspaceFixture();
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research source/ }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add note here" }),
+    );
+    fillRich(screen.getByLabelText("Source note"), "Idea for new document");
+    fireEvent.change(screen.getByLabelText("Destination draft"), {
+      target: { value: "new" },
+    });
+    fireEvent.change(screen.getByLabelText("New document title"), {
+      target: { value: "Research draft" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create document and add note" }),
+    );
+    await screen.findByText("Added to document");
+    const creates = fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        String(url).endsWith("/notes") && init?.method === "POST",
+    );
+    expect(
+      creates.map(([, init]) => JSON.parse(init!.body as string)),
+    ).toMatchObject([
+      { body: "Idea for new document", document_id: 7 },
+      { body: "", kind: "draft", title: "Research draft" },
+    ]);
+    const entry = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith("/notes/101/entries"),
+    )!;
+    expect(JSON.parse(entry[1]!.body as string)).toEqual({
+      version: 1,
+      note_id: 100,
+    });
+    expect(
+      screen.getByRole("button", { name: "Edit note: Idea for new document" }),
+    ).toBeInTheDocument();
+  });
+  it("shows notes only in source notebooks and follows the note locator instead of the saved bookmark", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    workspaceFixture(
+      [],
+      [
+        {
+          id: 9,
+          document_id: 7,
+          body: "Only my note",
+          version: 1,
+          metadata_json: {
+            source_reference: {
+              title: "Research source",
+              quoted_text: "A very long source quotation that must stay hidden",
+              locator_json: { passage_id: "p1", start: 0, end: 4 },
+            },
+          },
+        },
+      ],
+      {
+        passages: [
+          { id: "p0", type: "p", text: "Before" },
+          { id: "p1", type: "p", text: "Target" },
+        ],
+      },
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Documents/ }));
+    await screen.findByText("Only my note");
+    expect(
+      screen.queryByText(/A very long source quotation/),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "See reference" }));
+    fireEvent.click(screen.getByRole("button", { name: "Go to passage" }));
+    await screen.findByText("Target");
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+  });
+
+  it("retains unsaved notes at their own passage when the floating button moves elsewhere", async () => {
+    workspaceFixture([], [], {
+      passages: [
+        { id: "p0", type: "p", text: "First" },
+        { id: "p1", type: "p", text: "Second" },
+      ],
+    });
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research source/ }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add note here" }),
+    );
+    fillRich(screen.getByLabelText("Source note"), "Unsaved here");
+    fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
+    fireEvent.change(screen.getByLabelText("Reading position"), {
+      target: { value: "1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add note here" }));
+    expect(screen.getByLabelText("Source note")).toHaveTextContent("");
+    fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
+    fireEvent.change(screen.getByLabelText("Reading position"), {
+      target: { value: "0" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add note here" }));
+    expect(screen.getByLabelText("Source note")).toHaveTextContent(
+      "Unsaved here",
+    );
+  });
+  it("retains the created destination after an append error and retries without another document", async () => {
+    const fetchMock = workspaceFixture(
+      [],
+      [{ id: 9, document_id: 7, body: "Retry this", version: 1 }],
+      {},
+      true,
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Documents/ }));
+    fireEvent.change(await screen.findByLabelText("Destination draft"), {
+      target: { value: "new" },
+    });
+    fireEvent.change(screen.getByLabelText("New document title"), {
+      target: { value: "Destination" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create document and add note" }),
+    );
+    await screen.findByText("Copy unavailable");
+    expect(screen.getByLabelText("Destination draft")).toHaveValue("100");
+    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
+    await screen.findByText("Added to document");
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/notes") && init?.method === "POST",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("creates an empty draft and supports repeated saves with the latest version", async () => {
+    const fetchMock = workspaceFixture();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Documents/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create empty document" }),
+    );
+    const editor = await screen.findByLabelText("Document text");
+    expect(editor).toHaveTextContent("");
+    fillRich(editor, "Article introduction");
+    fireEvent.click(screen.getByRole("button", { name: "Save edit" }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH"),
+      ).toHaveLength(1),
+    );
+    await screen.findByText("Article introduction", { selector: "p" });
+    fillRich(editor, "Completed article");
+    fireEvent.click(screen.getByRole("button", { name: "Save edit" }));
+    await screen.findByText("Completed article", { selector: "p" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    const patches = fetchMock.mock.calls.filter(
+      ([, init]) => init?.method === "PATCH",
+    );
+    expect(
+      patches.map(([, init]) => JSON.parse(init!.body as string).version),
+    ).toEqual([1, 2]);
+  });
+
+  it("copies a source note to the chosen draft with its current version", async () => {
+    const fetchMock = workspaceFixture(
+      [],
+      [
+        {
+          id: 1,
+          document_id: 7,
+          body: "Future quotation",
+          version: 1,
+          metadata_json: {
+            source_reference: { title: "Research source", quoted_text: "café" },
+          },
+        },
+        {
+          id: 2,
+          body: "Introduction",
+          title: "Future article",
+          version: 3,
+          metadata_json: { kind: "draft", references: [] },
+        },
+      ],
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Documents/ }));
+    fireEvent.change(await screen.findByLabelText("Destination draft"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add to draft" }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          String(url).endsWith("/notes/2/entries"),
+        ),
+      ).toBe(true),
+    );
+    const call = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith("/notes/2/entries"),
+    )!;
+    expect(JSON.parse(call[1]!.body as string)).toEqual({
+      version: 3,
+      note_id: 1,
+    });
+    expect(screen.getAllByText("Future quotation")).toHaveLength(2);
+  });
+
   it("keeps the sign-in screen when authentication fails", async () => {
     vi.stubGlobal(
       "fetch",
@@ -49,7 +942,7 @@ describe("Reading workspace", () => {
             name: "Reader",
             email: "reader@example.com",
             ai_consent: false,
-            entitlement:{active:true,ends_at:"2099-01-01T00:00:00Z"},
+            entitlement: { active: true, ends_at: "2099-01-01T00:00:00Z" },
           }),
         );
       if (path.endsWith("/captures")) {
@@ -79,17 +972,30 @@ describe("Reading workspace", () => {
     fireEvent.change(screen.getByLabelText("Article URL"), {
       target: { value: "https://example.com/article" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save to inbox" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save to library" }));
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
     expect(await screen.findByText("queued")).toBeInTheDocument();
     expect(documents).toHaveLength(1);
   });
-  it("keeps unpaid accounts out of the workspace without loading sources",async()=>{
-    const fetchMock=vi.fn(async()=>new Response(JSON.stringify({id:1,name:"Reader",email:"reader@example.com",entitlement:{active:false,ends_at:null}})));
-    vi.stubGlobal("fetch",fetchMock);render(<App/>);
-    await screen.findByRole("heading",{name:"Cloud workspace requires a subscription"});
+  it("keeps unpaid accounts out of the workspace without loading sources", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            id: 1,
+            name: "Reader",
+            email: "reader@example.com",
+            entitlement: { active: false, ends_at: null },
+          }),
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+    await screen.findByRole("heading", {
+      name: "Cloud workspace requires a subscription",
+    });
     expect(fetchMock.mock.calls).toHaveLength(1);
     expect(screen.queryByText("YOUR WORKSPACE")).not.toBeInTheDocument();
   });
@@ -139,13 +1045,23 @@ describe("Reading workspace", () => {
           account = "B";
           return new Response(
             JSON.stringify({
-              user: { id: 2, name: "Reader B", email: "b@example.com",entitlement:{active:true,ends_at:"2099-01-01T00:00:00Z"} },
+              user: {
+                id: 2,
+                name: "Reader B",
+                email: "b@example.com",
+                entitlement: { active: true, ends_at: "2099-01-01T00:00:00Z" },
+              },
             }),
           );
         }
         if (url.endsWith("/me"))
           return new Response(
-            JSON.stringify({ id: 1, name: "Reader A", email: "a@example.com",entitlement:{active:true,ends_at:"2099-01-01T00:00:00Z"} }),
+            JSON.stringify({
+              id: 1,
+              name: "Reader A",
+              email: "a@example.com",
+              entitlement: { active: true, ends_at: "2099-01-01T00:00:00Z" },
+            }),
           );
         if (url.endsWith("/documents/7/progress"))
           return new Response(

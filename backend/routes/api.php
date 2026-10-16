@@ -52,6 +52,8 @@ Route::prefix('v1')->group(function () {
             Route::delete('highlights/{id}', [WorkspaceController::class, 'deleteHighlight']);
             Route::get('notes', [WorkspaceController::class, 'notes']);
             Route::post('notes', [WorkspaceController::class, 'createNote']);
+            Route::post('notes/{id}/duplicate', [WorkspaceController::class, 'duplicateNote']);
+            Route::post('notes/{id}/entries', [WorkspaceController::class, 'appendNote']);
             Route::patch('notes/{id}', [WorkspaceController::class, 'updateNote']);
             Route::delete('notes/{id}', [WorkspaceController::class, 'deleteNote']);
             Route::get('collections', [WorkspaceController::class, 'collections']);

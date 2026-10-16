@@ -1,5 +1,7 @@
 # Deployment, backup, and operations
 
+For a personal Android installation without hosting a backend, follow [the APK and phone installation guide](android-installazione.md).
+
 The approved tier boundary is [free local mobile](features/local-first.md) versus [subscribed cloud/web](features/subscriptions.md). Accounts alone do not grant cloud access. [Migration](features/local-cloud-migration.md) documents UUID snapshots, exact files/passages, atomic acknowledgement, conflicts and limits. The [tier decision](decisions/003-local-free-cloud-subscription.md) supersedes earlier account-required/cache-only assumptions.
 
 

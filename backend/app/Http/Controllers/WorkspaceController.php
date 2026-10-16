@@ -16,6 +16,7 @@ use App\Models\Tag;
 use App\Models\User;
 use App\Services\Metrics;
 use App\Services\SafeUrl;
+use App\Services\SharedNotes;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -220,31 +221,134 @@ class WorkspaceController extends Controller
 
     public function createNote(Request $r)
     {
-        $data = $r->validate(['title' => 'nullable|string|max:255', 'body' => 'required|string|max:100000', 'document_id' => 'nullable|integer', 'highlight_id' => 'nullable|integer']);
+        $data = $r->validate(['title' => 'nullable|string|max:255', 'body' => 'nullable|string|max:100000', 'kind' => 'sometimes|in:draft', 'locator_json' => 'sometimes|array', 'locator_json.passage_id' => 'required_with:locator_json|string|max:100', 'locator_json.start' => 'required_with:locator_json|integer|min:0', 'locator_json.end' => 'required_with:locator_json|integer|gt:locator_json.start', 'selected_text' => 'required_with:locator_json|string|max:20000', 'document_id' => 'nullable|integer', 'highlight_id' => 'nullable|integer']);
         if (isset($data['document_id'])) {
             $this->own($r, Document::class, $data['document_id']);
         }if (isset($data['highlight_id'])) {
             $h = $this->own($r, Highlight::class, $data['highlight_id']);
             abort_if(isset($data['document_id']) && $data['document_id'] !== $h->document_id, 422, 'Highlight belongs to another document.');
             $data['document_id'] = $h->document_id;
-        }Metrics::increment($r->user()->id, 'note_created');
+        }
+        $isDraft = ($data['kind'] ?? null) === 'draft';
+        abort_if($isDraft && isset($data['document_id']), 422, 'Drafts cannot be source annotations.');
+        abort_unless($isDraft || (isset($data['body']) && $data['body'] !== ''), 422, 'A note needs text.');
+        $metadata = $isDraft ? ['kind' => 'draft', 'references' => []] : [];
+        if (isset($data['locator_json'])) {
+            abort_unless(isset($data['document_id']), 422, 'A passage note needs a source.');
+            $doc = $this->own($r, Document::class, $data['document_id']);
+            $loc = $data['locator_json'];
+            $passage = collect($doc->passages)->firstWhere('id', $loc['passage_id']);
+            abort_unless($passage && $loc['end'] <= mb_strlen($passage['text']) && mb_substr($passage['text'], $loc['start'], $loc['end'] - $loc['start']) === $data['selected_text'], 422, 'Selection does not match the source.');
+            $loc = array_intersect_key($loc, array_flip(['passage_id', 'start', 'end']));
+            $loc['content_hash'] = $doc->content_hash;
+            $metadata['source_reference'] = ['title' => $doc->title, 'original_url' => $doc->original_url, 'content_hash' => $doc->content_hash, 'locator_json' => $loc, 'quoted_text' => $data['selected_text']];
+        }
+        unset($data['kind'], $data['locator_json'], $data['selected_text']);
+        $data['body'] = $data['body'] ?? '';
+        $data['metadata_json'] = $metadata;
+        Metrics::increment($r->user()->id, 'note_created');
 
         return response()->json(Note::create($data + ['user_id' => $r->user()->id]), 201);
     }
 
     public function updateNote(Request $r, $id)
     {
-        $n = $this->own($r, Note::class, $id);
+        User::whereKey($r->user()->id)->lockForUpdate()->firstOrFail();
+        $n = Note::where('user_id', $r->user()->id)->lockForUpdate()->findOrFail($id);
         $this->version($r, $n);
-        $data = $r->validate(['body' => 'required|string|max:100000', 'title' => 'nullable|string|max:255']);
+        $data = $r->validate(['body' => ($n->metadata_json['kind'] ?? null) === 'draft' ? 'present|nullable|string|max:100000' : 'required|string|max:100000', 'title' => 'nullable|string|max:255']);
+        abort_if(($n->metadata_json['kind'] ?? null) !== 'draft' && array_key_exists('title', $data), 422, 'Notes are edited by content only.');
+        $data['body'] = $data['body'] ?? '';
+        if (($n->metadata_json['kind'] ?? null) === 'draft') {
+            $metadata = $n->metadata_json;
+            $metadata['legacy_body'] ??= $n->body;
+            foreach ($metadata['references'] ?? [] as $index => $reference) {
+                $block = trim(($reference['quoted_text'] ?? '')."\n".($reference['note_body'] ?? '')."\n— ".($reference['title'] ?? ''));
+                $metadata['references'][$index]['legacy_embedded'] = str_contains($data['body'], $block);
+            }
+            $data['metadata_json'] = $metadata;
+        }
         $n->update($data + ['version' => $n->version + 1]);
 
         return $n;
     }
 
+    public function appendNote(Request $r, $id)
+    {
+        User::whereKey($r->user()->id)->lockForUpdate()->firstOrFail();
+        $draft = Note::where('user_id', $r->user()->id)->lockForUpdate()->findOrFail($id);
+        $this->version($r, $draft);
+        $data = $r->validate(['note_id' => 'required|integer']);
+        $note = $this->own($r, Note::class, $data['note_id']);
+        abort_unless(($draft->metadata_json['kind'] ?? null) === 'draft' && $note->document_id, 422, 'Choose a source note and a draft.');
+        $doc = $this->own($r, Document::class, $note->document_id);
+        $reference = $note->metadata_json['source_reference'] ?? ['title' => $doc->title, 'original_url' => $doc->original_url, 'content_hash' => $doc->content_hash];
+        unset($reference['quoted_text']);
+        $reference['note_body'] = $note->body;
+        $reference['note_key'] = $note->metadata_json['note_key'] ?? null;
+        if (! $reference['note_key']) {
+            $note->save();
+            $reference['note_key'] = $note->metadata_json['note_key'];
+        }
+        $metadata = $draft->metadata_json;
+        if (collect($metadata['references'] ?? [])->contains(fn ($ref) => ($ref['note_key'] ?? null) === $reference['note_key'])) {
+            return $draft;
+        }
+        $metadata['references'][] = $reference;
+        $draft->update(['metadata_json' => $metadata, 'version' => $draft->version + 1]);
+
+        return $draft;
+    }
+
+    public function duplicateNote(Request $r, $id): JsonResponse
+    {
+        User::whereKey($r->user()->id)->lockForUpdate()->firstOrFail();
+        $note = Note::where('user_id', $r->user()->id)->lockForUpdate()->findOrFail($id);
+        $this->version($r, $note);
+        abort_if(($note->metadata_json['kind'] ?? null) === 'draft', 422, 'Choose a note.');
+        $data = $r->validate(['draft_id' => 'required_with:draft_version,reference_index|integer', 'draft_version' => 'required_with:draft_id,reference_index|integer|min:1', 'reference_index' => 'required_with:draft_id,draft_version|integer|min:0']);
+        if (! isset($note->metadata_json['note_key'])) {
+            $note->save();
+        }
+        $draft = null;
+        if (isset($data['draft_id'])) {
+            $draft = Note::where('user_id', $r->user()->id)->lockForUpdate()->findOrFail($data['draft_id']);
+            abort_unless(($draft->metadata_json['kind'] ?? null) === 'draft', 422, 'Choose a document.');
+            abort_if($draft->version !== $data['draft_version'], 409, 'Document changed; reopen it.');
+            $reference = $draft->metadata_json['references'][$data['reference_index']] ?? null;
+            $matches = $reference && ($reference['note_key'] ?? null) === $note->metadata_json['note_key'];
+            if ($reference && ! ($reference['historical_only'] ?? false) && ! isset($reference['note_key']) && SharedNotes::matches($reference, $note)) {
+                $matches = Note::where('user_id', $r->user()->id)->whereNotNull('document_id')->get()->filter(fn ($candidate) => SharedNotes::matches($reference, $candidate))->count() === 1;
+            }
+            abort_unless($matches, 422, 'Attachment does not match the note.');
+        }
+        SharedNotes::adoptLegacy($note);
+        $metadata = ['note_key' => (string) Str::uuid()];
+        if (isset($note->metadata_json['source_reference'])) {
+            $metadata['source_reference'] = $note->metadata_json['source_reference'];
+        }
+        $copy = Note::create(['user_id' => $r->user()->id, 'document_id' => $note->document_id, 'highlight_id' => $note->highlight_id, 'body' => $note->body, 'metadata_json' => $metadata]);
+        if ($draft) {
+            $draft->refresh();
+            $metadata = $draft->metadata_json;
+            $metadata['references'][$data['reference_index']]['note_key'] = $copy->metadata_json['note_key'];
+            $draft->update(['metadata_json' => $metadata, 'version' => $draft->version + 1]);
+        }
+
+        return response()->json(['note' => $copy, 'draft' => $draft], 201);
+    }
+
     public function deleteNote(Request $r, $id)
     {
-        $this->own($r, Note::class, $id)->delete();
+        User::whereKey($r->user()->id)->lockForUpdate()->firstOrFail();
+        $note = $this->own($r, Note::class, $id);
+        if (($note->metadata_json['kind'] ?? null) !== 'draft') {
+            if (! isset($note->metadata_json['note_key'])) {
+                $note->save();
+            }
+            SharedNotes::adoptLegacy($note);
+        }
+        $note->delete();
 
         return response()->noContent();
     }
@@ -255,7 +359,7 @@ class WorkspaceController extends Controller
             $this->own($r, Document::class, $id);
         }
 
-        return Highlight::where('user_id', $r->user()->id)->when($id, fn ($q) => $q->where('document_id', $id))->latest()->get();
+        return Highlight::where('user_id', $r->user()->id)->where(fn ($q) => $q->whereNull('metadata_json->removed')->orWhere('metadata_json->removed', false))->when($id, fn ($q) => $q->where('document_id', $id))->latest()->get();
     }
 
     public function createHighlight(Request $r, $id)
@@ -341,7 +445,7 @@ class WorkspaceController extends Controller
             $q->where(fn ($q) => $q->where('title', 'like', '%'.$term.'%')->orWhere('extracted_text', 'like', '%'.$term.'%'));
         }
 
-        return ['documents' => $q->limit(50)->get()->makeHidden(['passages', 'extracted_text']), 'notes' => Note::where('user_id', $r->user()->id)->where('body', 'like', '%'.$term.'%')->limit(50)->get(), 'highlights' => Highlight::where('user_id', $r->user()->id)->where('selected_text', 'like', '%'.$term.'%')->limit(50)->get(), 'collections' => Collection::where('user_id', $r->user()->id)->where('name', 'like', '%'.$term.'%')->limit(50)->get(), 'tags' => Tag::where('user_id', $r->user()->id)->where('name', 'like', '%'.$term.'%')->limit(50)->get()];
+        return ['documents' => $q->limit(50)->get()->makeHidden(['passages', 'extracted_text']), 'notes' => Note::where('user_id', $r->user()->id)->where('body', 'like', '%'.$term.'%')->limit(50)->get(), 'highlights' => Highlight::where('user_id', $r->user()->id)->where(fn ($q) => $q->whereNull('metadata_json->removed')->orWhere('metadata_json->removed', false))->where('selected_text', 'like', '%'.$term.'%')->limit(50)->get(), 'collections' => Collection::where('user_id', $r->user()->id)->where('name', 'like', '%'.$term.'%')->limit(50)->get(), 'tags' => Tag::where('user_id', $r->user()->id)->where('name', 'like', '%'.$term.'%')->limit(50)->get()];
     }
 
     public function syncPull(Request $r)

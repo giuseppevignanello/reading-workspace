@@ -204,7 +204,7 @@ Use a three-panel layout where appropriate:
 
 * **Left sidebar:** navigation, inbox, library, collections, tags.  
 * **Center panel:** article, PDF, notes, or search results.  
-* **Right panel:** contextual notes, highlights, metadata, or AI assistant.
+* **Right panel:** contextual notes, highlights, metadata, or AI assistant. In the reader this is a sliding drawer, opened by a compact bottom-right note button. Anchor notes to selected text or the visible passage, offer new/edit actions at note checkpoints, and allow saved notes to be copied into multiple writing documents while always retaining the complete source notebook.
 
 The layout should adapt to smaller screens, with collapsible navigation and contextual panels.
 
@@ -1555,3 +1555,24 @@ The central product loop is:
 
 Every major feature should strengthen this loop. The web app and browser/mobile capture integrations exist to make it easier to enter the workflow from any device; synchronization ensures that the user's work remains available wherever they continue.
 
+
+
+## Approved interaction update — 2026-10-15
+
+This update supersedes earlier standalone-note and Inbox UI descriptions. Reselecting the exact highlighted range toggles it off. New notes begin at selected source passages and retain quotation, exact Unicode locator and source reference; Documents automatically groups them into a source notebook. Users can create empty writing documents and copy source notes into any number of drafts, then edit the complete article as plain text while preserving reference snapshots outside the body. Existing standalone notes remain accessible; no originals or annotations are discarded. Inbox is removed from both clients, and capture opens the library. See `docs/features/annotations.md` and `docs/decisions/004-source-notebooks-and-drafts.md`. Local-free/cloud-subscription boundaries and migration acknowledgement rules remain in force.
+
+## Reader editing update — 2026-10-16
+
+The note drawer and writing documents now provide a toolbar for bold, italic, strike, inline code, headings, bullet/numbered lists and quotations, plus Preview/Write switching. Store the supported Markdown subset in the existing body string so copies, source notebooks, SQLite, sync, migration and exports preserve formatting without changing source locators or rewriting historical data. This supersedes the plain-text-only editor limitation above; editing exposes Markdown markers rather than a WYSIWYG surface. See `docs/decisions/006-portable-note-formatting.md` for the contract and limitations.
+
+## Note workflow corrections — 2026-10-16
+
+The editor now renders formatting directly while writing, superseding the marker-visible Write/Preview workflow. The floating button starts a new contextual note after a save; existing annotations require explicit Edit. In the same flow, save-and-add can select an existing writing document or create one, retaining it for retry after an append error. Source notebooks contain note bodies only, each with a direct passage action; stored quotations/provenance remain intact. See `docs/decisions/007-visual-note-editing-and-navigation.md`.
+
+
+## Shared note editing update — 2026-10-16
+
+Consolidated source notebooks keep their note dropdown. Edit changes only the note content; note editors have no document-title/reassignment fields. Writing-document attachments now refer to one canonical note by stable UUID and display its latest body across every attachment. A document-specific variant requires Duplicate for this document, creating a fresh note identity and replacing only that attachment. Provenance, source files and locators are preserved. Existing copies are adopted only on unique provenance/body matches; ambiguous historical snapshots remain recoverable and labelled. Authored prose remains separate from live note bodies. See docs/features/annotations.md and decision 011 for contracts, migration, validation and limitations.
+
+
+Source-notebook and writing-document note displays/editors show only note content plus See reference. New attachments store the shared-note key and source anchor/link, not a copied original quotation. Exact source quotations stay on canonical notes for validation and are revealed only on request; existing files, annotations and historical quotation snapshots are preserved.

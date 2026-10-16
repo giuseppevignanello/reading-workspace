@@ -41,3 +41,30 @@ See [status](status.md) for the final counts. Browser screenshots: [desktop read
 Web tests include unpaid login without content requests. Provider/native SDK calls are not exercised by these tests. See [status](status.md) for final counts and [release checklist](release-checklist.md) for real device/billing acceptance. `verify-postgres.php` additionally tests subscription/migration tables under actual FORCE RLS.
 
 Final migration race checks also cover newly added rows and changed original bytes after upload, and reject two local UUIDs mapping to the same cloud record.
+
+
+## Source notebooks and drafts — 2026-10-15
+
+The interaction update adds regression coverage for exact-range highlight toggling (including historical duplicates), Unicode passage-note creation, source notebooks, empty drafts, repeated versioned edits, copying notes into multiple writing documents, and independent reference snapshots. Backend checks cover foreign ownership, subscription denial, stale draft versions, source-selection rejection, reference retention after source-note deletion and annotation metadata migration. SQLite checks retain originals/linked notes after toggling and exclude inactive highlights from search without backend transport.
+
+Validation for this update: full PHPUnit suite (58 tests), Vitest (10 tests), web production build and lint, Flutter analyzer and Flutter SQLite/unit suite (24 tests). The Flutter runner requires a localhost test socket; this is test infrastructure, not mobile application backend transport. Native device acceptance and real PostgreSQL RLS verification were not performed for this update.
+
+## Reader note drawer — 2026-10-16
+
+Verified: 14 web regression tests, production build and lint; 26 mobile tests; 41 focused backend tests in `WorkspaceTest`/`SubscriptionMigrationTest` (216 assertions). Checks include Unicode anchors, fallback to the visible passage, retention across drawer close/reopen, checkpoint navigation, consecutive versioned source-note edits, reuse in multiple writing documents, source notebook retention and existing ownership/subscription/migration rules. Flutter widget interactions use a repository double, complemented by the real SQLite/domain suite. No credentialed provider or device acceptance is implied.
+
+A local browser preview with fictional content also verified the responsive drawer and checkpoint-to-existing-note flow: [note editor screenshot](screenshots/web-note-drawer.png). Native Android/iOS keyboard, selection and gesture acceptance remains required.
+
+## Portable note formatting — 2026-10-16
+
+Verified: 30 web tests, production build and lint; 42 Flutter tests and analyzer; 41 focused existing backend workspace/subscription/migration tests (216 assertions). Both platforms consume `fixtures/note-formatting.json` for identical Unicode selection, delimiter toggling, combined bold/italic, multiline inline formatting and block/list transformations. UI tests cover toolbar shortcuts, preview/write preservation and safe literal HTML; source-note requests retain the original exact locator, and real SQLite copies retain formatted bodies/reference snapshots in multiple destinations. Authorization contracts are unchanged and existing denial/conflict checks pass.
+
+A fictional local browser preview verified rendered headings, bold/italic, bullets and quotations and returning to the complete editing buffer: [formatted note preview](screenshots/web-note-formatting.png). Native device keyboard, selection and undo behavior still require manual acceptance.
+
+## Visual editor and note-flow corrections — 2026-10-16
+
+Verified: 37 web tests, production build and lint; full 46-test mobile suite plus focused visual-reader tests after final lifecycle refinements, and Flutter analyzer; 41 existing backend workspace/subscription/migration tests (216 assertions). No backend route/schema or authorization changes were necessary. Vite reports a non-blocking advisory for the larger editor-containing main bundle.
+
+Coverage now uses actual visual editing engines: styles are rendered directly in editable text, original bodies are not rewritten on mount, histories are isolated between notes, Unicode anchors survive saves, and the FAB opens an empty new note after saving. Separate unsaved buffers survive moving between passages. Source notebooks omit source quotes and navigate to existing locators. Create-and-add retains a newly created destination on append failure and retries without duplicate creation, including real SQLite title/returned-record checks. The shared formatting fixture now tests visual document parsing/readable content rather than the superseded marker-insertion implementation.
+
+A fictional browser preview additionally verified typing visibly bold text, save-and-create-and-add, reopening a blank note, explicit re-editing, note-only notebooks, and jumping from a notebook note to passage 2. Evidence: [visual editor and new destination](screenshots/web-visual-note-editor.png), [note-only source notebook](screenshots/web-source-notes-only.png). Native Android/iOS keyboard, accessibility, clipboard, plugin build and IME acceptance remain unverified; rebuild the app for the new editor bridge.

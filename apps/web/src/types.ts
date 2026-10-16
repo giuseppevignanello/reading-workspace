@@ -6,6 +6,7 @@ export type Passage = {
   links?: { text: string; url: string }[];
 };
 export type Document = {
+  open_passage_id?: string;
   id: number;
   title: string;
   type: string;
@@ -25,11 +26,34 @@ export type Document = {
   captured_at: string;
 };
 export type Group = { id: number; name: string; description?: string };
+export type SourceReference = {
+  note_key?: string;
+  legacy_embedded?: boolean;
+  historical_only?: boolean;
+  title: string;
+  original_url?: string;
+  content_hash?: string;
+  locator_json?: {
+    passage_id: string;
+    start: number;
+    end: number;
+    content_hash?: string;
+  };
+  quoted_text?: string;
+  note_body?: string;
+};
 export type Note = {
   id: number;
   title?: string;
   body: string;
   document_id?: number;
+  metadata_json?: {
+    kind?: "draft";
+    note_key?: string;
+    legacy_body?: string;
+    source_reference?: SourceReference;
+    references?: SourceReference[];
+  };
   version: number;
 };
 export type Highlight = {
@@ -46,7 +70,16 @@ export type Highlight = {
   color: string;
   version: number;
 };
-export type Entitlement = {active:boolean; provider?:string; checkout_available?:boolean; ends_at:string|null; kind:string|null; cancel_at_period_end:boolean; retention_ends_at:string|null; manage_url:string|null};
+export type Entitlement = {
+  active: boolean;
+  provider?: string;
+  checkout_available?: boolean;
+  ends_at: string | null;
+  kind: string | null;
+  cancel_at_period_end: boolean;
+  retention_ends_at: string | null;
+  manage_url: string | null;
+};
 export type User = {
   entitlement: Entitlement;
   id: number;

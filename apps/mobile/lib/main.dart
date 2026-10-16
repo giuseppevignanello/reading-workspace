@@ -9,6 +9,7 @@ import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'package:workmanager/workmanager.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:pdfrx/pdfrx.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -17,7 +18,14 @@ import 'data/store.dart';
 import 'data/repository.dart';
 import 'data/local_content.dart';
 import 'data/billing.dart';
+import 'data/reading_checkpoint.dart';
 import 'multi_source_ai.dart';
+import 'widgets/note_editor.dart';
+import 'widgets/reader_text.dart';
+import 'widgets/workspace_note_editor.dart';
+import 'widgets/note_reference_button.dart';
+import 'widgets/source_notebook_entry.dart';
+import 'widgets/document_destination_picker.dart';
 
 const secure = FlutterSecureStorage();
 @pragma('vm:entry-point')
@@ -48,6 +56,30 @@ void backgroundSync() {
       api.client.close();
     }
   });
+}
+
+Future<void> chooseDraft(
+  BuildContext context,
+  WorkspaceRepository repo,
+  Map<String, dynamic> note,
+) async {
+  final drafts = (await repo.store.all('notes'))
+      .where((n) => n['metadata_json']?['kind'] == 'draft')
+      .toList();
+  if (!context.mounted) return;
+  final added = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) =>
+        DocumentDestinationPicker(repo: repo, note: note, drafts: drafts),
+  );
+  if (added == true) {
+    unawaited(repo.sync());
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Added to document')));
+    }
+  }
 }
 
 Future<void> main() async {
@@ -83,9 +115,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   WorkspaceRepository? repo;
   Map<String, dynamic>? user;
   bool loading = true, busy = false;
+  String filter = 'all';
   String? error;
   int tab = 0;
-  String filter = 'all';
   List<Map<String, dynamic>> docs = [],
       notes = [],
       collections = [],
@@ -505,42 +537,16 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     unawaited(sync());
   }
 
-  Future<void> noteEditor([Map<String, dynamic>? note]) async {
-    final text = TextEditingController(text: note?['body'] ?? '');
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(note == null ? 'New note' : 'Edit note'),
-        content: TextField(
-          controller: text,
-          maxLines: 8,
-          decoration: const InputDecoration(
-            hintText: 'What would you like to remember?',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (text.text.trim().isEmpty) return;
-              if (note == null) {
-                await repo!.createNote(text.text);
-              } else {
-                await repo!.updateNote(note, text.text);
-              }
-              if (ctx.mounted) Navigator.pop(ctx);
-              await refresh();
-              unawaited(sync());
-            },
-            child: const Text('Save'),
-          ),
-        ],
+  Future<void> noteEditor(Map<String, dynamic> note) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            WorkspaceNoteEditor(repo: repo!, note: note, onOpenSource: openDoc),
       ),
     );
-    text.dispose();
+    await refresh();
+    unawaited(sync());
   }
 
   Future<void> createCollection() async {
@@ -618,7 +624,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     if (loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    final labels = ['Home', 'Inbox', 'Search', 'AI', 'Library'];
+    final labels = ['Home', 'Documents', 'Search', 'AI', 'Library'];
     return Scaffold(
       appBar: AppBar(
         title: Text(labels[tab]),
@@ -685,28 +691,71 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                   .take(3)
                   .map(
                     (n) => ListTile(
-                      title: Text(n['body']),
+                      title: NoteBody(n['body']),
                       onTap: () => noteEditor(n),
                     ),
                   ),
             ],
             if (tab == 1) ...[
-              DropdownButton<String>(
-                value: filter,
-                items: ['all', 'unread', 'reading', 'completed']
-                    .map((v) => DropdownMenuItem(value: v, child: Text(v)))
-                    .toList(),
-                onChanged: (v) => setState(() => filter = v!),
+              FilledButton(
+                onPressed: () => act(() async {
+                  await repo!.createDraft();
+                  await refresh();
+                }),
+                child: const Text('Create empty document'),
               ),
-              documentList(
-                docs
-                    .where(
-                      (d) =>
-                          d['archived'] != true &&
-                          (filter == 'all' || d['reading_status'] == filter),
-                    )
-                    .toList(),
+              Text('Drafts', style: Theme.of(context).textTheme.titleLarge),
+              ...notes
+                  .where((n) => n['metadata_json']?['kind'] == 'draft')
+                  .map(
+                    (n) => ListTile(
+                      title: Text(n['title'] ?? 'Untitled document'),
+                      onTap: () => noteEditor(n),
+                    ),
+                  ),
+              Text(
+                'Source notebooks',
+                style: Theme.of(context).textTheme.titleLarge,
               ),
+              const Text('Select a passage in a source to add a note.'),
+              for (final doc in docs.where(
+                (d) => notes.any((n) => n['document_id'] == d['id']),
+              ))
+                ExpansionTile(
+                  title: Text("${doc['title']} — notes"),
+                  children: [
+                    for (final n in notes.where(
+                      (n) => n['document_id'] == doc['id'],
+                    ))
+                      SourceNotebookEntry(
+                        note: n,
+                        onOpen: () => openDoc({
+                          ...doc,
+                          'open_passage_id':
+                              n['metadata_json']?['source_reference']?['locator_json']?['passage_id'],
+                        }),
+                        onEdit: () => noteEditor(n),
+                        onAdd: () => chooseDraft(
+                          context,
+                          repo!,
+                          n,
+                        ).then((_) => refresh()),
+                      ),
+                  ],
+                ),
+              ...notes
+                  .where(
+                    (n) =>
+                        n['document_id'] == null &&
+                        n['metadata_json']?['kind'] != 'draft',
+                  )
+                  .map(
+                    (n) => ListTile(
+                      title: NoteBody(n['body']),
+                      subtitle: const Text('Existing note'),
+                      onTap: () => noteEditor(n),
+                    ),
+                  ),
             ],
             if (tab == 2) ...[
               TextField(
@@ -753,23 +802,19 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                 'All saved sources',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
-              documentList(docs),
-              const Divider(),
-              Row(
-                children: [
-                  Text('Notes', style: Theme.of(context).textTheme.titleLarge),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () => noteEditor(),
-                    child: const Text('New note'),
-                  ),
-                ],
+              DropdownButton<String>(
+                value: filter,
+                items: ['all', 'unread', 'reading', 'completed']
+                    .map((v) => DropdownMenuItem(value: v, child: Text(v)))
+                    .toList(),
+                onChanged: (v) => setState(() => filter = v!),
               ),
-              ...notes.map(
-                (n) => ListTile(
-                  title: Text(n['body']),
-                  onTap: () => noteEditor(n),
-                ),
+              documentList(
+                docs
+                    .where(
+                      (d) => filter == 'all' || d['reading_status'] == filter,
+                    )
+                    .toList(),
               ),
               const Divider(),
               Row(
@@ -816,8 +861,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
           NavigationDestination(
-            icon: Icon(Icons.inbox_outlined),
-            label: 'Inbox',
+            icon: Icon(Icons.edit_document),
+            label: 'Documents',
           ),
           NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
           NavigationDestination(
@@ -1231,39 +1276,104 @@ class SourceReader extends StatefulWidget {
   State<SourceReader> createState() => _SourceReaderState();
 }
 
-class _SourceReaderState extends State<SourceReader> {
+class _SourceReaderState extends State<SourceReader>
+    with WidgetsBindingObserver {
   late Map<String, dynamic> doc;
   List<Map<String, dynamic>> notes = [], highlights = [];
+  final readerKey = GlobalKey<ScaffoldState>();
+  final itemScroll = ItemScrollController();
+  final scrollOffset = ScrollOffsetController();
+  final viewportKey = GlobalKey();
+  late final ReadingCheckpoint checkpoint;
+  bool positionReady = false;
+  final itemPositions = ItemPositionsListener.create();
+  final currentPassage = ValueNotifier<String?>(null);
+  String? get activePassage => currentPassage.value;
+  set activePassage(String? value) => currentPassage.value = value;
+  List<Map<String, dynamic>> passages = [];
+  Map<String, int> passageIndices = {};
+  final noteText = TextEditingController();
+  final noteBuffers = <String, String>{};
+  String bufferKey() => editingNote != null
+      ? "edit:${editingNote!['id']}"
+      : "new:${noteLocator?['passage_id']}:${noteLocator?['start']}:${noteLocator?['end']}";
+  void keepBuffer() {
+    final key = bufferKey();
+    if (noteText.text != (editingNote?['body'] ?? '')) {
+      noteBuffers[key] = noteText.text;
+    } else {
+      noteBuffers.remove(key);
+    }
+  }
+
+  String? noteQuote, editorError;
+  Map<String, dynamic>? noteLocator, editingNote, selectedLocator;
+  String? selectedQuote;
+  bool noteSaving = false;
   double size = 19;
   bool dark = false, busy = false;
   String? error;
-  final note = TextEditingController(), question = TextEditingController();
+  final question = TextEditingController();
   Map<String, dynamic>? answer;
   Uint8List? pdf;
-  final keys = <String, GlobalKey>{};
+  void noteBodyChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
     doc = widget.document;
-    load();
+    WidgetsBinding.instance.addObserver(this);
+    checkpoint = ReadingCheckpoint(
+      widget.repo.store,
+      doc['id'],
+      onError: (e) {
+        if (mounted) {
+          setState(() => error = 'Could not save reading position: $e');
+        }
+      },
+    );
+    updatePassages();
+    itemPositions.itemPositions.addListener(trackPassage);
+    noteText.addListener(noteBodyChanged);
+    load(restorePosition: true);
   }
 
   @override
   void dispose() {
-    note.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    checkpoint.dispose();
+    itemPositions.itemPositions.removeListener(trackPassage);
+    currentPassage.dispose();
+    noteText.removeListener(noteBodyChanged);
+    noteText.dispose();
     question.dispose();
     super.dispose();
   }
 
-  Future<void> load() async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) unawaited(checkpoint.flush());
+  }
+
+  Future<void> load({bool restorePosition = false}) async {
     final fresh = await widget.repo.store.get('documents', doc['id']);
     final n = await widget.repo.store.all('notes'),
         h = await widget.repo.store.all('highlights');
     if (mounted) {
       setState(() {
         doc = fresh ?? doc;
+        updatePassages();
+        activePassage ??= (doc['passages'] as List?)?.firstOrNull?['id'];
         notes = n.where((n) => n['document_id'] == doc['id']).toList();
-        highlights = h.where((h) => h['document_id'] == doc['id']).toList();
+        highlights = h
+            .where(
+              (h) =>
+                  h['document_id'] == doc['id'] &&
+                  h['metadata_json']?['removed'] != true,
+            )
+            .toList();
       });
     }
     if (doc['type'] == 'pdf') {
@@ -1274,15 +1384,53 @@ class _SourceReaderState extends State<SourceReader> {
         if (mounted) setState(() => error = e.toString());
       }
     }
-    final progress = await widget.repo.store.get('reading_progress', doc['id']);
-    final passage =
-        widget.document['open_passage_id'] ??
-        progress?['position_data_json']?['passage_id'];
-    if (passage != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final ctx = keys[passage]?.currentContext;
-        if (ctx != null) Scrollable.ensureVisible(ctx);
+    if (restorePosition) {
+      final saved = await widget.repo.store.readerPosition(doc['id']);
+      final progress = await widget.repo.store.get(
+        'reading_progress',
+        doc['id'],
+      );
+      final explicit = widget.document['open_passage_id'];
+      final savedPassage = saved?['passage_id'];
+      final fallback = progress?['position_data_json']?['passage_id'];
+      final target = [
+        explicit,
+        savedPassage,
+        fallback,
+      ].whereType<String>().where(passageIndices.containsKey).firstOrNull;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        if (target != null) {
+          jump(target);
+          // First lay out the target, then restore its relative vertical offset.
+          await WidgetsBinding.instance.endOfFrame;
+          if (!mounted) return;
+          final fraction = explicit == null && target == savedPassage
+              ? (saved?['fraction'] as num? ?? 0).toDouble()
+              : 0.0;
+          final position = itemPositions.itemPositions.value
+              .where((p) => p.index == passageIndices[target]! + 1)
+              .firstOrNull;
+          final box = viewportKey.currentContext?.findRenderObject();
+          if (fraction > 0 &&
+              position != null &&
+              box is RenderBox &&
+              box.hasSize) {
+            await scrollOffset.animateScroll(
+              offset:
+                  fraction *
+                  (position.itemTrailingEdge - position.itemLeadingEdge) *
+                  box.size.height,
+              duration: const Duration(milliseconds: 1),
+            );
+          }
+        }
+        if (!mounted) return;
+        positionReady = true;
+        trackPassage();
       });
+      // Ensure restoration runs even when all asynchronous reads finish after layout.
+      WidgetsBinding.instance.ensureVisualUpdate();
     }
   }
 
@@ -1299,25 +1447,363 @@ class _SourceReaderState extends State<SourceReader> {
     }
   }
 
+  void updatePassages() {
+    passages = (doc['passages'] as List? ?? [])
+        .map((p) => Map<String, dynamic>.from(p))
+        .toList();
+    passageIndices = {
+      for (var i = 0; i < passages.length; i++) passages[i]['id'] as String: i,
+    };
+  }
+
   void jump(String id) {
-    final ctx = keys[id]?.currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(
-        ctx,
-        duration: const Duration(milliseconds: 250),
-      );
+    final index = passageIndices[id];
+    if (index == null || !itemScroll.isAttached) return;
+    selectedQuote = null;
+    selectedLocator = null;
+    // An indexed jump can reach unbuilt, variable-height passages directly.
+    itemScroll.jumpTo(index: index + 1);
+    activePassage = id;
+  }
+
+  void trackPassage() {
+    if (!mounted) return;
+    int? first;
+    for (final position in itemPositions.itemPositions.value) {
+      if (position.index < 1 ||
+          position.index > passages.length ||
+          position.itemTrailingEdge <= 0 ||
+          position.itemLeadingEdge >= 1) {
+        continue;
+      }
+      if (first == null || position.index < first) first = position.index;
+    }
+    if (first != null) {
+      activePassage = passages[first - 1]['id'];
+      if (positionReady) {
+        final position = itemPositions.itemPositions.value.firstWhere(
+          (p) => p.index == first,
+        );
+        final height = position.itemTrailingEdge - position.itemLeadingEdge;
+        final fraction = height > 0
+            ? (-position.itemLeadingEdge / height).clamp(0.0, 1.0)
+            : 0.0;
+        checkpoint.update(activePassage!, fraction);
+      }
     }
   }
 
+  List<Map<String, dynamic>> get positionNotes => notes
+      .where(
+        (n) =>
+            n['metadata_json']?['source_reference']?['locator_json']?['passage_id'] ==
+            activePassage,
+      )
+      .toList();
+
+  void openNotes() {
+    keepBuffer();
+    editingNote = null;
+    noteQuote = null;
+    noteLocator = null;
+    final passages = doc['passages'] as List? ?? [];
+    final p = passages.where((p) => p['id'] == activePassage).firstOrNull;
+    if (p != null) {
+      noteQuote =
+          selectedQuote ??
+          String.fromCharCodes((p['text'] as String).runes.take(20000));
+      noteLocator =
+          selectedLocator ??
+          {'passage_id': p['id'], 'start': 0, 'end': noteQuote!.runes.length};
+    }
+    noteText.text = noteBuffers[bufferKey()] ?? '';
+    editorError = null;
+    setState(() {});
+    readerKey.currentState?.openEndDrawer();
+  }
+
+  Future<bool> mayReplaceNote() async {
+    if (noteText.text == (editingNote?['body'] ?? '')) return true;
+    return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Discard unsaved note changes?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Keep writing'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Discard'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<void> editSourceNote(Map<String, dynamic> n) async {
+    keepBuffer();
+    setState(() {
+      editingNote = n;
+      noteText.text = noteBuffers[bufferKey()] ?? n['body'];
+      editorError = null;
+    });
+    readerKey.currentState?.openEndDrawer();
+  }
+
+  Future<Map<String, dynamic>?> saveSourceNote() async {
+    if (noteText.text.trim().isEmpty) return null;
+    if (editingNote != null && noteText.text == editingNote!['body']) {
+      return editingNote;
+    }
+    setState(() {
+      noteSaving = true;
+      editorError = null;
+    });
+    try {
+      Map<String, dynamic> saved;
+      if (editingNote != null) {
+        await widget.repo.updateNote(editingNote!, noteText.text);
+        saved = (await widget.repo.store.get('notes', editingNote!['id']))!;
+      } else {
+        saved = await widget.repo.createNote(
+          noteText.text,
+          documentId: doc['id'],
+          sourceReference: {
+            'title': doc['title'],
+            'original_url': doc['original_url'],
+            'content_hash': doc['content_hash'],
+            'quoted_text': noteQuote,
+            'locator_json': noteLocator,
+          },
+        );
+      }
+      if (!mounted) return saved;
+      noteBuffers.remove(bufferKey());
+      setState(() => editingNote = saved);
+      await load();
+      return saved;
+    } catch (e) {
+      if (mounted) setState(() => editorError = '$e');
+      return null;
+    } finally {
+      if (mounted) setState(() => noteSaving = false);
+    }
+  }
+
+  Widget noteDrawer() => Drawer(
+    width: MediaQuery.sizeOf(context).width.clamp(0, 440).toDouble(),
+    child: SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(20, 12, 20, 20),
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(child: Text('Source notes editor')),
+                      IconButton(
+                        tooltip: 'Close editor',
+                        onPressed: noteSaving
+                            ? null
+                            : () => readerKey.currentState?.closeEndDrawer(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    "${doc['title']} — notes",
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const Text(
+                    'All notes stay in this source notebook, including notes copied to other documents.',
+                  ),
+                  for (final n in positionNotes)
+                    TextButton(
+                      onPressed: noteSaving ? null : () => editSourceNote(n),
+                      child: Text('Edit note: ${noteSummary(n['body'])}'),
+                    ),
+                  TextButton(
+                    onPressed: noteSaving
+                        ? null
+                        : () async {
+                            if (!await mayReplaceNote() || !mounted) return;
+                            setState(() {
+                              editingNote = null;
+                              noteText.clear();
+                              editorError = null;
+                            });
+                            openNotes();
+                            setState(() {});
+                          },
+                    child: const Text('New note here'),
+                  ),
+                  NoteReferenceButton(
+                    reference: Map<String, dynamic>.from(
+                      editingNote?['metadata_json']?['source_reference'] ??
+                          {
+                            'title': doc['title'],
+                            'original_url': doc['original_url'],
+                            'quoted_text': noteQuote,
+                            'locator_json': noteLocator,
+                          },
+                    ),
+                    onOpenSource: () {
+                      readerKey.currentState?.closeEndDrawer();
+                      final locator =
+                          editingNote?['metadata_json']?['source_reference']?['locator_json'] ??
+                          noteLocator;
+                      if (locator?['passage_id'] != null) {
+                        jump(locator['passage_id']);
+                      }
+                    },
+                  ),
+                  if (editorError != null)
+                    Text(
+                      editorError!,
+                      semanticsLabel: 'Note save error: $editorError',
+                    ),
+                  NoteTextEditor(
+                    controller: noteText,
+                    label: 'Source note',
+                    enabled: !noteSaving,
+                  ),
+                  const Divider(),
+                  const Text('All source notes'),
+                  for (final n in notes)
+                    ListTile(
+                      title: NoteBody(n['body']),
+                      onTap: noteSaving ? null : () => editSourceNote(n),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      onPressed:
+                          noteSaving ||
+                              noteText.text.trim().isEmpty ||
+                              (editingNote == null && noteLocator == null)
+                          ? null
+                          : saveSourceNote,
+                      child: Text(noteSaving ? 'Saving…' : 'Save note'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: noteSaving || noteText.text.trim().isEmpty
+                          ? null
+                          : () async {
+                              final saved = await saveSourceNote();
+                              if (saved != null && mounted) {
+                                await chooseDraft(context, widget.repo, saved);
+                              }
+                            },
+                      child: const Text('Add to document'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
-    final passages = (doc['passages'] as List? ?? [])
-        .map((p) => Map<String, dynamic>.from(p))
-        .toList();
+    final notedPassages = notes
+        .map(
+          (n) =>
+              n['metadata_json']?['source_reference']?['locator_json']?['passage_id'],
+        )
+        .toSet();
+    final checkpoints = [
+      for (var i = 0; i < passages.length; i++)
+        if (notedPassages.contains(passages[i]['id'])) i,
+    ];
     return Scaffold(
+      key: readerKey,
+      endDrawer: noteDrawer(),
+      onEndDrawerChanged: (open) {
+        if (!open) unawaited(widget.repo.sync());
+      },
+      floatingActionButton: ValueListenableBuilder<String?>(
+        valueListenable: currentPassage,
+        builder: (context, value, child) => FloatingActionButton.small(
+          tooltip: positionNotes.isEmpty
+              ? 'Add note here'
+              : 'Notes here (${positionNotes.length}) or add note',
+          onPressed: passages.isEmpty ? null : openNotes,
+          child: const Icon(Icons.edit_note),
+        ),
+      ),
+      bottomNavigationBar: passages.isEmpty
+          ? null
+          : ValueListenableBuilder<String?>(
+              valueListenable: currentPassage,
+              builder: (context, value, child) => SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.only(
+                    left: 12,
+                    right: 80,
+                    bottom: 4,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Slider(
+                        label: 'Reading position',
+                        min: 0,
+                        max: (passages.length - 1)
+                            .clamp(1, double.infinity)
+                            .toDouble(),
+                        value: (passageIndices[activePassage] ?? 0).toDouble(),
+                        onChanged: passages.length < 2
+                            ? null
+                            : (v) {
+                                jump(passages[v.round()]['id']);
+                              },
+                      ),
+                      SizedBox(
+                        height: 32,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            for (final i in checkpoints)
+                              TextButton(
+                                onPressed: () {
+                                  jump(passages[i]['id']);
+                                },
+                                child: Text(
+                                  '● ${i + 1}',
+                                  semanticsLabel: 'Notes at passage ${i + 1}',
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
       backgroundColor: dark ? const Color(0xff253229) : const Color(0xfffaf8f1),
       appBar: AppBar(
-        title: Text(doc['title'], maxLines: 1),
+        title: Text(doc['title'], maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
             onPressed: organize,
@@ -1341,218 +1827,455 @@ class _SourceReaderState extends State<SourceReader> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          Text(
-            doc['title'],
-            style: TextStyle(
-              fontFamily: 'Georgia',
-              fontSize: 30,
-              color: dark ? Colors.white : const Color(0xff354333),
+      body: Center(
+        child: ConstrainedBox(
+          key: viewportKey,
+          constraints: const BoxConstraints(maxWidth: 850),
+          child: ScrollablePositionedList.builder(
+            itemScrollController: itemScroll,
+            scrollOffsetController: scrollOffset,
+            itemPositionsListener: itemPositions,
+            itemCount: passages.length + 2,
+            padding: EdgeInsets.symmetric(
+              horizontal: MediaQuery.sizeOf(context).width < 600 ? 20 : 40,
+              vertical: 32,
             ),
-          ),
-          if (doc['original_url'] != null)
-            TextButton(
-              onPressed: () => launchUrl(
-                Uri.parse(doc['original_url']),
-                mode: LaunchMode.externalApplication,
-              ),
-              child: const Text('Open original source ↗'),
-            ),
-          if (error != null)
-            Text(error!, style: const TextStyle(color: Colors.red)),
-          if (busy) const LinearProgressIndicator(),
-          if (['queued', 'processing'].contains(doc['extraction_status']))
-            const Text('Saved. Readable content will be prepared when online.'),
-          if ([
-            'failed',
-            'unsupported',
-            'partial',
-          ].contains(doc['extraction_status']))
-            Column(
-              children: [
-                Text(
-                  'Content ${doc['extraction_status']}. ${doc['extraction_error_code'] ?? ''}',
-                ),
-                TextButton(
-                  onPressed: () => act(() async {
-                    if (widget.repo.cloudActive && doc['id'] > 0) {
-                      await widget.repo.api.call(
-                        'documents/${doc['id']}/retry-extraction',
-                        method: 'POST',
-                      );
-                      await widget.repo.sync();
-                    } else {
-                      await widget.repo.retryLocal(doc);
-                    }
-                  }),
-                  child: const Text('Retry extraction'),
-                ),
-              ],
-            ),
-          if (pdf != null)
-            SizedBox(
-              height: 600,
-              child: PdfViewer.data(
-                pdf!,
-                sourceName: 'source-${doc['id']}.pdf',
-              ),
-            ),
-          ...passages.asMap().entries.map((entry) {
-            final p = entry.value, id = p['id'] as String;
-            final text = p['text'] as String;
-            final key = keys.putIfAbsent(id, () => GlobalKey());
-            return Padding(
-              key: key,
-              padding: const EdgeInsets.only(top: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SelectableText(
-                    text,
-                    style: TextStyle(
-                      fontSize: p['type'].toString().startsWith('h')
-                          ? size + 5
-                          : size,
-                      height: 1.8,
-                      color: dark
-                          ? const Color(0xffe3e8dd)
-                          : const Color(0xff3d4639),
-                    ),
-                    contextMenuBuilder: (context, state) {
-                      final buttons = state.contextMenuButtonItems;
-                      return AdaptiveTextSelectionToolbar.buttonItems(
-                        anchors: state.contextMenuAnchors,
-                        buttonItems: [
-                          ...buttons,
-                          ContextMenuButtonItem(
-                            label: 'Highlight',
-                            onPressed: () {
-                              final selection =
-                                  state.textEditingValue.selection;
-                              final selected = text.substring(
-                                selection.start,
-                                selection.end,
-                              );
-                              final start = text
-                                  .substring(0, selection.start)
-                                  .runes
-                                  .length;
-                              final end = start + selected.runes.length;
-                              ContextMenuController.removeAny();
-                              act(
-                                () =>
-                                    widget.repo.highlight(doc['id'], selected, {
-                                      'passage_id': id,
-                                      'start': start,
-                                      'end': end,
-                                      'content_hash': doc['content_hash'],
-                                    }),
-                              );
-                            },
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                  ...highlights
-                      .where((h) => h['locator_json']['passage_id'] == id)
-                      .map(
-                        (h) => Container(
-                          margin: const EdgeInsets.only(top: 8),
-                          padding: const EdgeInsets.all(8),
-                          color: const Color(0xfff1e7b7),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Highlighted: ${h['selected_text']}'),
-                              if (h['note_text'] != null) Text(h['note_text']),
-                              TextButton(
-                                onPressed: () => highlightNote(h),
-                                child: const Text('Add or edit note'),
-                              ),
-                            ],
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (doc['author'] != null || doc['publisher'] != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(
+                          [doc['publisher'], doc['author']]
+                              .where(
+                                (v) => v != null && v.toString().isNotEmpty,
+                              )
+                              .join(' · '),
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.5,
+                            color: dark
+                                ? const Color(0xffc2cebe)
+                                : const Color(0xff56644f),
                           ),
                         ),
                       ),
-                  TextButton(
-                    onPressed: () => act(
-                      () => widget.repo.progress(
-                        doc['id'],
-                        id,
-                        (entry.key + 1) / passages.length,
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        doc['title'],
+                        style: TextStyle(
+                          fontFamily: 'Georgia',
+                          fontSize: size * 1.85,
+                          height: 1.2,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.6,
+                          color: dark ? Colors.white : const Color(0xff354333),
+                        ),
                       ),
                     ),
-                    child: const Text('Resume here'),
+                    const SizedBox(height: 20),
+                    if (doc['original_url'] != null)
+                      TextButton(
+                        onPressed: () => launchUrl(
+                          Uri.parse(doc['original_url']),
+                          mode: LaunchMode.externalApplication,
+                        ),
+                        child: const Text('Open original source ↗'),
+                      ),
+                    if (error != null)
+                      Text(error!, style: const TextStyle(color: Colors.red)),
+                    if (busy) const LinearProgressIndicator(),
+                    if ([
+                      'queued',
+                      'processing',
+                    ].contains(doc['extraction_status']))
+                      const Text(
+                        'Saved. Readable content will be prepared when online.',
+                      ),
+                    if ([
+                      'failed',
+                      'unsupported',
+                      'partial',
+                    ].contains(doc['extraction_status']))
+                      Column(
+                        children: [
+                          Text(
+                            'Content ${doc['extraction_status']}. ${doc['extraction_error_code'] ?? ''}',
+                          ),
+                          TextButton(
+                            onPressed: () => act(() async {
+                              if (widget.repo.cloudActive && doc['id'] > 0) {
+                                await widget.repo.api.call(
+                                  'documents/${doc['id']}/retry-extraction',
+                                  method: 'POST',
+                                );
+                                await widget.repo.sync();
+                              } else {
+                                await widget.repo.retryLocal(doc);
+                              }
+                            }),
+                            child: const Text('Retry extraction'),
+                          ),
+                        ],
+                      ),
+                    if (pdf != null) ...[
+                      Text(
+                        'Original PDF',
+                        style: TextStyle(
+                          color: dark
+                              ? const Color(0xffc2cebe)
+                              : const Color(0xff56644f),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: MediaQuery.sizeOf(context).height * 0.8,
+                        child: PdfViewer.data(
+                          pdf!,
+                          sourceName: 'source-${doc['id']}.pdf',
+                        ),
+                      ),
+                      TextButton.icon(
+                        icon: const Icon(Icons.fullscreen),
+                        label: const Text('Read PDF full screen'),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => Scaffold(
+                              appBar: AppBar(title: Text(doc['title'])),
+                              body: PdfViewer.data(
+                                pdf!,
+                                sourceName: 'source-${doc['id']}.pdf',
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (doc['type'] == 'pdf' && passages.isNotEmpty) ...[
+                      const SizedBox(height: 32),
+                      Text(
+                        'Extracted text',
+                        style: TextStyle(
+                          fontSize: size * 1.35,
+                          fontWeight: FontWeight.w600,
+                          color: dark ? Colors.white : const Color(0xff354333),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Use the original PDF above for its page layout, titles, and figures. '
+                        'Extracted text supports highlights and notes; columns and formatting may differ.',
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 1.6,
+                          color: dark
+                              ? const Color(0xffc2cebe)
+                              : const Color(0xff56644f),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              }
+              if (index <= passages.length) {
+                final p = passages[index - 1], id = p['id'] as String;
+                final display = ReaderText(
+                  p['text'] as String,
+                  pdf: doc['type'] == 'pdf',
+                  reflow:
+                      ['pdf', 'text'].contains(doc['type']) &&
+                      !['pre', 'code'].contains(p['type']),
+                );
+                final text = display.text;
+
+                final headingLevel = int.tryParse(
+                  (p['type'] ?? '').toString().replaceFirst(RegExp(r'^h'), ''),
+                );
+                final isHeading = RegExp(r'^h[1-6]$').hasMatch('${p['type']}');
+                final scale = isHeading
+                    ? const [1.65, 1.4, 1.2, 1.05, 1.05, 1.05][headingLevel! -
+                          1]
+                    : 1.0;
+                final quote = p['type'] == 'blockquote';
+                return Container(
+                  key: ValueKey(id),
+                  margin: EdgeInsets.only(top: isHeading ? 32 : 20),
+                  padding: EdgeInsets.only(
+                    left: quote || p['type'] == 'li' ? 16 : 0,
                   ),
+                  decoration: quote
+                      ? BoxDecoration(
+                          border: Border(
+                            left: BorderSide(
+                              color: dark
+                                  ? const Color(0xffa2b295)
+                                  : const Color(0xff8a9b79),
+                              width: 3,
+                            ),
+                          ),
+                        )
+                      : null,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (p['page'] != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Page ${p['page']}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: dark
+                                  ? const Color(0xffc2cebe)
+                                  : const Color(0xff56644f),
+                            ),
+                          ),
+                        ),
+                      Semantics(
+                        header: isHeading,
+                        child: SelectableText(
+                          text,
+                          onSelectionChanged: (selection, cause) {
+                            if (!selection.isValid || selection.isCollapsed) {
+                              selectedQuote = null;
+                              selectedLocator = null;
+                              return;
+                            }
+                            final range = display.selection(
+                              selection.start,
+                              selection.end,
+                            );
+                            if (range == null) return;
+                            selectedQuote = range.quote;
+                            selectedLocator = {
+                              'passage_id': id,
+                              'start': range.start,
+                              'end': range.end,
+                            };
+                          },
+                          style: TextStyle(
+                            fontFamily: 'Georgia',
+                            fontSize: size * scale,
+                            fontWeight: isHeading
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                            fontStyle: quote
+                                ? FontStyle.italic
+                                : FontStyle.normal,
+                            height: isHeading ? 1.3 : 1.75,
+                            color: dark
+                                ? const Color(0xffe3e8dd)
+                                : const Color(0xff3d4639),
+                          ),
+                          contextMenuBuilder: (context, state) {
+                            final buttons = state.contextMenuButtonItems;
+                            final selection = state.textEditingValue.selection;
+                            final range = display.selection(
+                              selection.start,
+                              selection.end,
+                            );
+                            final startOffset = range?.start ?? -1;
+                            final endOffset = range?.end ?? -1;
+                            final alreadyHighlighted = highlights.any(
+                              (h) =>
+                                  h['locator_json']['passage_id'] == id &&
+                                  h['locator_json']['start'] == startOffset &&
+                                  h['locator_json']['end'] == endOffset,
+                            );
+
+                            return AdaptiveTextSelectionToolbar.buttonItems(
+                              anchors: state.contextMenuAnchors,
+                              buttonItems: [
+                                ...buttons,
+                                ContextMenuButtonItem(
+                                  label: 'Add passage note',
+                                  onPressed: () {
+                                    final selection =
+                                        state.textEditingValue.selection;
+                                    if (selection.isCollapsed) return;
+                                    final range = display.selection(
+                                      selection.start,
+                                      selection.end,
+                                    );
+                                    if (range == null) return;
+                                    ContextMenuController.removeAny();
+                                    passageNote(range.quote, {
+                                      'passage_id': id,
+                                      'start': range.start,
+                                      'end': range.end,
+                                      'content_hash': doc['content_hash'],
+                                    });
+                                  },
+                                ),
+                                ContextMenuButtonItem(
+                                  label: alreadyHighlighted
+                                      ? 'Remove highlight'
+                                      : 'Highlight',
+                                  onPressed: () {
+                                    final selection =
+                                        state.textEditingValue.selection;
+                                    if (selection.isCollapsed) return;
+                                    final range = display.selection(
+                                      selection.start,
+                                      selection.end,
+                                    );
+                                    if (range == null) return;
+                                    ContextMenuController.removeAny();
+                                    act(
+                                      () => widget.repo.highlight(
+                                        doc['id'],
+                                        range.quote,
+                                        {
+                                          'passage_id': id,
+                                          'start': range.start,
+                                          'end': range.end,
+                                          'content_hash': doc['content_hash'],
+                                        },
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      ...highlights
+                          .where((h) => h['locator_json']['passage_id'] == id)
+                          .map(
+                            (h) => Container(
+                              margin: const EdgeInsets.only(top: 8),
+                              padding: const EdgeInsets.all(8),
+                              color: const Color(0xfff1e7b7),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('Highlighted: ${h['selected_text']}'),
+                                  if (h['note_text'] != null)
+                                    Text(h['note_text']),
+                                  TextButton(
+                                    onPressed: () => passageNote(
+                                      h['selected_text'],
+                                      Map<String, dynamic>.from(
+                                        h['locator_json'],
+                                      ),
+                                    ),
+                                    child: const Text('Add passage note'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      TextButton(
+                        onPressed: () => act(
+                          () => widget.repo.progress(
+                            doc['id'],
+                            id,
+                            index / passages.length,
+                          ),
+                        ),
+                        child: const Text('Resume here'),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (passages.isNotEmpty)
+                    FilledButton(
+                      onPressed: () => act(
+                        () => widget.repo.progress(
+                          doc['id'],
+                          passages.last['id'],
+                          1,
+                        ),
+                      ),
+                      child: const Text('Mark complete'),
+                    ),
+                  const Divider(height: 45),
+                  Text(
+                    'Source notes',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  ...notes.map(
+                    (n) => Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            NoteBody(n['body']),
+                            TextButton(
+                              onPressed: () => editSourceNote(n),
+                              child: const Text('Edit note'),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                final id =
+                                    n['metadata_json']?['source_reference']?['locator_json']?['passage_id'];
+                                if (id != null) jump(id);
+                              },
+                              child: const Text('Go to passage'),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  chooseDraft(context, widget.repo, n),
+                              child: const Text('Add to draft'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    'Select text in a passage and choose Add passage note.',
+                  ),
+                  if (widget.repo.cloudActive) ...[
+                    const Divider(height: 40),
+                    Text(
+                      'Ask this source',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const Text(
+                      'AI sends selected passages to the configured provider. Consent is managed in Settings.',
+                    ),
+                    TextButton(
+                      onPressed: () => ask(summary: true),
+                      child: const Text('Summarize source'),
+                    ),
+                    TextField(
+                      controller: question,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        hintText: 'Ask a question…',
+                      ),
+                    ),
+                    FilledButton(
+                      onPressed: busy ? null : ask,
+                      child: const Text('Ask'),
+                    ),
+                    if (answer != null) ...[
+                      SelectableText(answer!['message']['content']),
+                      ...(answer!['message']['citations'] as List).map(
+                        (c) => TextButton(
+                          onPressed: () =>
+                              jump(c['source_locator_json']['passage_id']),
+                          child: Text(c['quoted_text']),
+                        ),
+                      ),
+                    ],
+                  ],
                 ],
-              ),
-            );
-          }),
-          if (passages.isNotEmpty)
-            FilledButton(
-              onPressed: () => act(
-                () => widget.repo.progress(doc['id'], passages.last['id'], 1),
-              ),
-              child: const Text('Mark complete'),
-            ),
-          const Divider(height: 45),
-          Text('Source notes', style: Theme.of(context).textTheme.titleLarge),
-          ...notes.map(
-            (n) => Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Text(n['body']),
-              ),
-            ),
+              );
+            },
           ),
-          TextField(
-            controller: note,
-            maxLines: 3,
-            decoration: const InputDecoration(hintText: 'What stands out?'),
-          ),
-          TextButton(
-            onPressed: () => act(() async {
-              if (note.text.trim().isEmpty) return;
-              await widget.repo.createNote(note.text, documentId: doc['id']);
-              note.clear();
-            }),
-            child: const Text('Save note'),
-          ),
-          if (widget.repo.cloudActive) ...[
-            const Divider(height: 40),
-            Text(
-              'Ask this source',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const Text(
-              'AI sends selected passages to the configured provider. Consent is managed in Settings.',
-            ),
-            TextButton(
-              onPressed: () => ask(summary: true),
-              child: const Text('Summarize source'),
-            ),
-            TextField(
-              controller: question,
-              maxLines: 2,
-              decoration: const InputDecoration(hintText: 'Ask a question…'),
-            ),
-            FilledButton(
-              onPressed: busy ? null : ask,
-              child: const Text('Ask'),
-            ),
-            if (answer != null) ...[
-              SelectableText(answer!['message']['content']),
-              ...(answer!['message']['citations'] as List).map(
-                (c) => TextButton(
-                  onPressed: () => jump(c['source_locator_json']['passage_id']),
-                  child: Text(c['quoted_text']),
-                ),
-              ),
-            ],
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -1626,27 +2349,16 @@ class _SourceReaderState extends State<SourceReader> {
     tags.dispose();
   }
 
-  Future<void> highlightNote(Map<String, dynamic> h) async {
-    final text = TextEditingController(text: h['note_text'] ?? '');
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Passage note'),
-        content: TextField(controller: text, maxLines: 5),
-        actions: [
-          FilledButton(
-            onPressed: () async {
-              await widget.repo.annotateHighlight(h, text.text);
-              if (ctx.mounted) Navigator.pop(ctx);
-              await load();
-              unawaited(widget.repo.sync());
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    text.dispose();
+  Future<void> passageNote(String quote, Map<String, dynamic> locator) async {
+    if (!await mayReplaceNote() || !mounted) return;
+    setState(() {
+      noteQuote = quote;
+      noteLocator = locator;
+      editingNote = null;
+      noteText.clear();
+      editorError = null;
+    });
+    readerKey.currentState?.openEndDrawer();
   }
 
   Future<void> ask({bool summary = false}) async {

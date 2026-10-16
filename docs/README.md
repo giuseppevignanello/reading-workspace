@@ -6,6 +6,7 @@ This directory is the durable reference for users and future implementation work
 
 - [Implementation status](status.md): verified behavior and outstanding acceptance.
 - [Setup](setup.md): development environment and platform configuration.
+- [Installare l'app Android sul proprio telefono](android-installazione.md): APK debug, firma release, USB e aggiornamenti con conservazione dei dati locali.
 - [Architecture](architecture.md): components, trust boundaries, and scaling.
 - [API](api.md): authentication, endpoints, payloads, errors, locators, and synchronization.
 - [Testing](testing.md): automated suites and manual checks.
@@ -32,5 +33,13 @@ This directory is the durable reference for users and future implementation work
 - [Approved privacy architecture](decisions/001-privacy-architecture.md)
 - [Synchronization conflict policy](decisions/002-synchronization.md)
 - [Local Free and Cloud subscription architecture](decisions/003-local-free-cloud-subscription.md)
+- [Source notebooks and writing drafts](decisions/004-source-notebooks-and-drafts.md)
+- [Reader note drawer and checkpoints](decisions/005-reader-note-drawer.md)
+- [Portable note formatting](decisions/006-portable-note-formatting.md)
+- [Visual note editing and contextual navigation](decisions/007-visual-note-editing-and-navigation.md)
+- [Lazy indexed mobile reading](decisions/008-lazy-mobile-reader.md)
+- [Mobile prose reflow and source locators](decisions/009-mobile-prose-reflow.md)
+- [Automatic device reading checkpoints](decisions/010-device-reading-checkpoints.md)
+- [Shared note attachments and independent duplicates](decisions/011-shared-note-attachments.md)
 
 Do not turn a source implementation into a completion claim without the documented acceptance evidence. Credentialed providers, signed native releases, and deployment encryption are configuration and operational work, not automatically guaranteed by source code.

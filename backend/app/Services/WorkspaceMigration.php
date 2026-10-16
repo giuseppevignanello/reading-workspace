@@ -25,13 +25,13 @@ class WorkspaceMigration
     {
         $rules = match ($entity) {
             'documents' => ['title' => 'required|string|max:255', 'type' => 'required|in:web_article,pdf,epub,text', 'author' => 'nullable|string|max:255', 'publisher' => 'nullable|string|max:255', 'language' => 'nullable|string|max:35', 'content_hash' => 'nullable|string|max:64', 'metadata_json' => 'nullable|array', 'extraction_error_code' => 'nullable|string|max:255', 'passages.*.links' => 'nullable|array', 'passages.*.links.*.url' => 'required|url:http,https|max:4096', 'passages.*.links.*.text' => 'required|string|max:20000', 'original_url' => 'nullable|url:http,https|max:4096', 'canonical_url' => 'nullable|url:http,https|max:4096', 'captured_at' => 'required|date', 'extracted_text' => 'nullable|string|max:2000000', 'passages' => 'nullable|array|max:10000', 'passages.*.id' => 'required|string|max:100', 'passages.*.text' => 'required|string|max:1000000', 'passages.*.type' => 'required|in:p,h1,h2,h3,h4,li,blockquote', 'extraction_status' => 'required|in:queued,processing,ready,partial,failed,unsupported', 'reading_status' => 'required|in:unread,reading,completed', 'archived' => 'required|boolean'],
-            'notes' => ['body' => 'required|string|max:100000', 'title' => 'nullable|string|max:255', 'document_id' => 'nullable|uuid', 'highlight_id' => 'nullable|uuid'],
+            'notes' => ['metadata_json.note_key' => 'sometimes|uuid', 'metadata_json.references.*.note_key' => 'sometimes|uuid', 'body' => ($payload['metadata_json']['kind'] ?? null) === 'draft' ? 'present|nullable|string|max:100000' : 'required|string|max:100000', 'metadata_json' => 'nullable|array', 'title' => 'nullable|string|max:255', 'document_id' => 'nullable|uuid', 'highlight_id' => 'nullable|uuid'],
             'highlights' => ['document_id' => 'required|uuid', 'selected_text' => 'required|string|max:20000', 'locator_json' => 'required|array', 'locator_json.passage_id' => 'required|string|max:100', 'locator_json.start' => 'required|integer|min:0', 'locator_json.end' => 'required|integer|gt:locator_json.start', 'note_text' => 'nullable|string|max:100000', 'color' => 'required|in:yellow,green,blue,pink'],
             'reading_progress' => ['document_id' => 'required|uuid', 'progress_value' => 'required|numeric|between:0,1', 'position_data_json' => 'required|array'],
             'collections','tags' => ['name' => 'required|string|max:100', 'description' => 'nullable|string|max:2000'],
             default => abort(422, 'Unsupported entity.')
         };
-        Validator::make($payload, $rules + ['cloud_version' => 'nullable|integer|min:1', 'remote_id' => 'nullable|integer|min:1', 'created_at' => 'nullable|date', 'published_at' => 'nullable|date', 'collection_ids' => 'nullable|array', 'collection_ids.*' => 'uuid', 'tag_ids' => 'nullable|array', 'tag_ids.*' => 'uuid'])->validate();
+        Validator::make($payload, $rules + ['metadata_json' => 'nullable|array', 'cloud_version' => 'nullable|integer|min:1', 'remote_id' => 'nullable|integer|min:1', 'created_at' => 'nullable|date', 'published_at' => 'nullable|date', 'collection_ids' => 'nullable|array', 'collection_ids.*' => 'uuid', 'tag_ids' => 'nullable|array', 'tag_ids.*' => 'uuid'])->validate();
     }
 
     public function complete(MigrationBatch $batch): array
@@ -86,7 +86,7 @@ class WorkspaceMigration
                     throw new HttpResponseException(response()->json(['code' => 'migration_conflict', 'message' => 'Cloud content changed. Your local snapshot is preserved; review it before replacing cloud data.', 'entity' => $entity, 'local_id' => $row->local_id, 'current' => $record], 409));
                 }
                 $metadata = ['local_snapshot' => $payload, 'workspace_id' => $batch->workspace_id, 'local_id' => $row->local_id];
-                $attributes = ['user_id' => $batch->user_id, 'metadata_json' => $metadata];
+                $attributes = ['user_id' => $batch->user_id, 'metadata_json' => array_merge($payload['metadata_json'] ?? [], $metadata)];
                 if (in_array($entity, ['collections', 'tags'])) {
                     $name = $payload['name'];
                     $same = $model::where('user_id', $batch->user_id)->where('name', $name)->first();
@@ -124,7 +124,7 @@ class WorkspaceMigration
                         abort_if($docId !== null && $docId !== $highlight->document_id, 422, 'Mismatched note relationships.');
                         $docId = $highlight->document_id;
                     }
-                    $attributes += ['document_id' => $docId, 'highlight_id' => $highlightId, 'title' => $payload['title'] ?? null, 'body' => $payload['body']];
+                    $attributes += ['document_id' => $docId, 'highlight_id' => $highlightId, 'title' => $payload['title'] ?? null, 'body' => $payload['body'] ?? ''];
                 } else {
                     $attributes += ['document_id' => $resolve('documents', $payload['document_id']), 'progress_value' => $payload['progress_value'], 'position_data_json' => $payload['position_data_json']];
                 }
@@ -152,6 +152,9 @@ class WorkspaceMigration
             }$doc->collections()->sync(array_map(fn ($id) => $resolve('collections', $id), $payload['collection_ids'] ?? []));
             $doc->tags()->sync(array_map(fn ($id) => $resolve('tags', $id), $payload['tag_ids'] ?? []));
             $doc->load(['collections', 'tags']);
+        }
+        foreach ($records['notes'] ?? [] as $uuid => $note) {
+            $records['notes'][$uuid] = $note->fresh();
         }
         $result = ['status' => 'completed', 'workspace_id' => $batch->workspace_id, 'mappings' => $maps, 'records' => $records];
         $batch->update(['status' => 'completed', 'result' => $result]);

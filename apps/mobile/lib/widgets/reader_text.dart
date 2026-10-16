@@ -1,0 +1,93 @@
+/// A display-only view of a passage. Annotation ranges always address [source].
+class ReaderText {
+  final String source;
+  final String text;
+  final List<int> _starts;
+  final List<int> _ends;
+
+  ReaderText._(this.source, this.text, this._starts, this._ends);
+
+  factory ReaderText(String source, {bool reflow = false, bool pdf = false}) {
+    // Map UTF-16 source boundaries to the API's Unicode code-point offsets.
+    final rawOffsets = <int>[];
+    var offset = 0;
+    for (final rune in source.runes) {
+      rawOffsets.add(offset);
+      if (rune > 0xffff) rawOffsets.add(offset);
+      offset++;
+    }
+    rawOffsets.add(offset);
+    final output = StringBuffer();
+    final starts = <int>[], ends = <int>[];
+    void emit(String value, int start, int end) {
+      output.write(value);
+      for (var i = 0; i < value.length; i++) {
+        starts.add(rawOffsets[start]);
+        ends.add(rawOffsets[end]);
+      }
+    }
+
+    void literal(int start, int end) {
+      var cursor = start;
+      for (final rune in source.substring(start, end).runes) {
+        final value = String.fromCharCode(rune);
+        emit(value, cursor, cursor + value.length);
+        cursor += value.length;
+      }
+    }
+
+    // PDF text can encode the same printed division using several hyphen
+    // characters, Unicode line separators and nonbreaking/zero-width spacing.
+    const horizontal = r'[ \t\u00a0\u2000-\u200a\u202f\u205f\u3000\u200b]*';
+    const physicalBreak = r'(?:\r\n|[\r\n\u0085\u2028])';
+    // pdfrx's native PDFium adapter reads FPDFText_GetUnicode, which exposes
+    // PDFium's synthetic line-division hyphen as U+0002, often without a newline.
+    final pdfDivision = pdf
+        ? r'(?<pdfdivision>(?<=[\p{L}\p{M}])\u0002'
+              '$horizontal(?:$physicalBreak$horizontal)?'
+              r'(?=\p{L}))|(?<pdfmarker>\u0002)|'
+        : '';
+    final pattern = reflow
+        ? RegExp(
+            '$pdfDivision'
+            r'(?<division>(?<=[\p{L}\p{M}])[-\u2010\u2011\ufe63\uff0d\u00ad]'
+            '$horizontal$physicalBreak$horizontal'
+            r'(?=\p{L}))|(?<soft>\u00ad)|(?<break>'
+            '$horizontal(?:$physicalBreak|\u2029)'
+            '$horizontal(?:($physicalBreak|\u2029)$horizontal)*)',
+            unicode: true,
+          )
+        : RegExp(r'\u00ad');
+    var cursor = 0;
+    for (final match in pattern.allMatches(source)) {
+      literal(cursor, match.start);
+      final value = match.group(0)!;
+      if (reflow && match.namedGroup('break') != null) {
+        final breaks = RegExp(r'\r\n|[\r\n\u0085\u2028\u2029]')
+            .allMatches(value)
+            .length;
+        emit(
+          breaks > 1 || value.contains('\u2029') ? '\n\n' : ' ',
+          match.start,
+          match.end,
+        );
+      }
+      cursor = match.end;
+    }
+    literal(cursor, source.length);
+    return ReaderText._(source, output.toString(), starts, ends);
+  }
+
+  /// Translate a nonempty UTF-16 display selection into exact source text.
+  ({int start, int end, String quote})? selection(int start, int end) {
+    if (start < 0 || end <= start || end > text.length) return null;
+    final sourceStart = _starts[start], sourceEnd = _ends[end - 1];
+    return (
+      start: sourceStart,
+      end: sourceEnd,
+      quote: String.fromCharCodes(
+        source.runes.skip(sourceStart).take(sourceEnd - sourceStart),
+      ),
+    );
+  }
+}

@@ -90,6 +90,9 @@ class LocalStore {
       'id': id,
       'payload': jsonEncode(value),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+    if (entity == 'highlights' && value['metadata_json']?['removed'] == true) {
+      return;
+    }
     await tx.insert('search_index', {
       'record_key': '$entity:$id',
       'text': [
@@ -195,6 +198,37 @@ class LocalStore {
           whereArgs: [entity, id],
         )).single['uuid']
         as String;
+  }
+
+  // Stable document UUIDs survive local-to-cloud integer ID reconciliation.
+  Future<Map<String, dynamic>?> readerPosition(int documentId) async {
+    final uuid = await identity('documents', documentId);
+    final value = await meta('reader_position:$uuid');
+    if (value == null) return null;
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is! Map<String, dynamic> ||
+          decoded['passage_id'] is! String) {
+        return null;
+      }
+      final fraction = decoded['fraction'];
+      return {
+        'passage_id': decoded['passage_id'],
+        'fraction': fraction is num && fraction.isFinite
+            ? fraction.toDouble().clamp(0.0, 1.0)
+            : 0.0,
+      };
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> saveReaderPosition(
+    int documentId,
+    Map<String, dynamic> position,
+  ) async {
+    final uuid = await identity('documents', documentId);
+    await setMeta('reader_position:$uuid', jsonEncode(position));
   }
 
   Future<String?> meta(String key) async {

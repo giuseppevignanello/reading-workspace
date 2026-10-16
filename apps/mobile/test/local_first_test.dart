@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -10,6 +11,7 @@ import 'package:mobile/data/api.dart';
 import 'package:mobile/data/local_content.dart';
 import 'package:mobile/data/mode.dart';
 import 'package:mobile/data/repository.dart';
+import 'package:mobile/data/shared_notes.dart';
 import 'package:mobile/data/store.dart';
 
 void main() {
@@ -31,6 +33,348 @@ void main() {
         .toUtc()
         .toIso8601String(),
   };
+  test('device reading checkpoint survives a database reopen without changing source, progress or sync state', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'reading-checkpoint-',
+    );
+    final path = '${directory.path}/reader.db';
+    var disk = await LocalStore.open(0, databasePath: path);
+    try {
+      await disk.put('documents', {
+        'id': -1,
+        'title': 'Original',
+        'passages': [
+          {'id': 'p0', 'text': 'Unchanged'},
+        ],
+      });
+      await disk.put('reading_progress', {
+        'id': -1,
+        'document_id': -1,
+        'version': 4,
+        'progress_value': 1,
+      });
+      final source = await disk.get('documents', -1);
+      final progress = await disk.get('reading_progress', -1);
+      await disk.saveReaderPosition(-1, {'passage_id': 'p0', 'fraction': 0.42});
+      await disk.db.close();
+      disk = await LocalStore.open(0, databasePath: path);
+      expect(await disk.readerPosition(-1), {
+        'passage_id': 'p0',
+        'fraction': 0.42,
+      });
+      expect(await disk.get('documents', -1), source);
+      expect(await disk.get('reading_progress', -1), progress);
+      expect(await disk.meta('dirty'), isNull);
+      expect(await disk.pending(), isEmpty);
+      final uuid = await disk.identity('documents', -1);
+      await disk.setMeta('reader_position:$uuid', 'invalid json');
+      expect(await disk.readerPosition(-1), isNull);
+      await disk.setMeta(
+        'reader_position:$uuid',
+        '{"passage_id":"p0","fraction":99}',
+      );
+      expect((await disk.readerPosition(-1))!['fraction'], 1.0);
+    } finally {
+      await disk.db.close();
+      await directory.delete(recursive: true);
+    }
+  });
+
+  test('highlight toggle retains linked notes and source originals without transport', () async {
+    final api = WorkspaceApi(
+      client: MockClient((_) async => throw StateError('No backend')),
+    );
+    final repo = WorkspaceRepository(api, store);
+    final bytes = Uint8List.fromList(utf8.encode('😀 café source'));
+    final doc = await repo.importLocal(bytes, 'source.txt');
+    final locator = {
+      'passage_id': 'p0',
+      'start': 2,
+      'end': 6,
+      'content_hash': doc['content_hash'],
+    };
+    await repo.highlight(doc['id'], 'café', locator);
+    final highlight = (await store.all('highlights')).single;
+    await repo.createNote(
+      'Quote for article',
+      documentId: doc['id'],
+      highlightId: highlight['id'],
+      sourceReference: {
+        'title': doc['title'],
+        'quoted_text': 'café',
+        'locator_json': locator,
+      },
+    );
+    await repo.highlight(doc['id'], 'café', locator);
+    expect(
+      (await store.all('highlights'))
+          .where((h) => h['metadata_json']?['removed'] != true),
+      isEmpty,
+    );
+    expect((await store.all('notes')).single['body'], 'Quote for article');
+    expect(await repo.download(doc['id']), bytes);
+    expect(
+      (await store.search('café')).where((r) => r['entity'] == 'highlights'),
+      isEmpty,
+    );
+    await repo.highlight(doc['id'], 'café', locator);
+    expect(
+      (await store.all('highlights'))
+          .where((h) => h['metadata_json']?['removed'] != true)
+          .length,
+      1,
+    );
+    api.client.close();
+  });
+
+  test('one shared note updates in every attached document; duplicating replaces only the selected attachment', () async {
+    var requests = 0;
+    final api = WorkspaceApi(
+      client: MockClient((_) async {
+        requests++;
+        throw StateError('No backend');
+      }),
+    );
+    final repo = WorkspaceRepository(api, store);
+    final source = await repo.importLocal(
+      Uint8List.fromList(utf8.encode('Original source')),
+      'source.txt',
+    );
+    final note = await repo.createNote(
+      'Shared body',
+      documentId: source['id'],
+      sourceReference: {
+        'quoted_text': 'Original',
+        'locator_json': {'passage_id': 'p0', 'start': 0, 'end': 8},
+      },
+    );
+    final first = await repo.createDraft(title: 'First');
+    final second = await repo.createDraft(title: 'Second');
+    await repo.appendSourceNote(first, note);
+    await repo.appendSourceNote(second, note);
+    await repo.updateNote(note, 'Changed everywhere');
+    final all = await store.all('notes');
+    for (final draft in all.where(
+      (n) => n['metadata_json']?['kind'] == 'draft',
+    )) {
+      expect(
+        attachedNote(draft['metadata_json']['references'].single, all)!['body'],
+        'Changed everywhere',
+      );
+      expect(draft['body'], '');
+    }
+    await expectLater(repo.updateNote(note, 'Stale'), throwsStateError);
+    final original = (await store.get('notes', note['id']))!;
+    final destination = (await store.get('notes', first['id']))!;
+    final copy = await repo.duplicateNote(
+      original,
+      draft: destination,
+      referenceIndex: 0,
+    );
+    expect(copy['id'], isNot(original['id']));
+    expect(
+      copy['metadata_json']['note_key'],
+      isNot(original['metadata_json']['note_key']),
+    );
+    expect(
+      copy['metadata_json']['source_reference'],
+      original['metadata_json']['source_reference'],
+    );
+    await repo.updateNote(copy, 'Only first document');
+    final updated = await store.all('notes');
+    final firstNow = (await store.get('notes', first['id']))!;
+    final secondNow = (await store.get('notes', second['id']))!;
+    expect(
+      attachedNote(
+        firstNow['metadata_json']['references'].single,
+        updated,
+      )!['body'],
+      'Only first document',
+    );
+    expect(
+      attachedNote(
+        secondNow['metadata_json']['references'].single,
+        updated,
+      )!['body'],
+      'Changed everywhere',
+    );
+    final count = updated.length;
+    await expectLater(
+      repo.duplicateNote(original, draft: destination, referenceIndex: 0),
+      throwsStateError,
+    );
+    expect((await store.all('notes')).length, count);
+    expect(requests, 0);
+  });
+
+  test('legacy snapshots acquire shared identity on edit without changing their saved body or provenance', () async {
+    final repo = WorkspaceRepository(WorkspaceApi(), store);
+    final doc = await repo.importLocal(
+      Uint8List.fromList(utf8.encode('source')),
+      'source.txt',
+    );
+    final ref = {
+      'title': 'source.txt',
+      'content_hash': doc['content_hash'],
+      'quoted_text': 'source',
+      'locator_json': {'passage_id': 'p0', 'start': 0, 'end': 6},
+    };
+    await store.put('notes', {
+      'id': -2,
+      'document_id': doc['id'],
+      'body': 'Old note',
+      'version': 1,
+      'metadata_json': {'source_reference': ref},
+    });
+    const legacyBody = 'My introduction\n\nsource\nOld note\n— source.txt';
+    await store.put('notes', {
+      'id': -3,
+      'body': legacyBody,
+      'version': 1,
+      'metadata_json': {
+        'kind': 'draft',
+        'references': [
+          {...ref, 'note_body': 'Old note'},
+        ],
+      },
+    });
+    await repo.updateNote((await store.get('notes', -2))!, 'New note');
+    final draft = (await store.get('notes', -3))!;
+    expect(draft['body'], legacyBody);
+    expect(draftAuthoredBody(draft), 'My introduction');
+    expect(
+      attachedNote(
+        draft['metadata_json']['references'].single,
+        await store.all('notes'),
+      )!['body'],
+      'New note',
+    );
+    expect(
+      draft['metadata_json']['references'].single['quoted_text'],
+      'source',
+    );
+  });
+
+  test('ambiguous historical copies never drift to another note after one candidate changes', () async {
+    final repo = WorkspaceRepository(WorkspaceApi(), store);
+    final doc = await repo.importLocal(
+      Uint8List.fromList(utf8.encode('source')),
+      'source.txt',
+    );
+    final ref = {
+      'title': 'source.txt',
+      'quoted_text': 'source',
+      'locator_json': {'passage_id': 'p0', 'start': 0, 'end': 6},
+    };
+    for (final id in [-2, -3]) {
+      await store.put('notes', {
+        'id': id,
+        'document_id': doc['id'],
+        'body': 'Same thought',
+        'version': 1,
+        'metadata_json': {'source_reference': ref},
+      });
+    }
+    await store.put('notes', {
+      'id': -4,
+      'body': '',
+      'version': 1,
+      'metadata_json': {
+        'kind': 'draft',
+        'references': [
+          {...ref, 'note_body': 'Same thought'},
+        ],
+      },
+    });
+    await repo.updateNote((await store.get('notes', -2))!, 'Changed first');
+    final reference = (await store.get(
+      'notes',
+      -4,
+    ))!['metadata_json']['references'].single;
+    expect(reference['historical_only'], true);
+    expect(attachedNote(reference, await store.all('notes')), isNull);
+    await repo.updateNote((await store.get('notes', -3))!, 'Changed second');
+    expect(
+      (await store.get(
+        'notes',
+        -4,
+      ))!['metadata_json']['references'].single['note_key'],
+      isNull,
+    );
+    expect(reference['note_body'], 'Same thought');
+  });
+
+  test('drafts collect source notes and preserve immutable references after editing', () async {
+    final api = WorkspaceApi(
+      client: MockClient((_) async => throw StateError('No backend')),
+    );
+    final repo = WorkspaceRepository(api, store);
+    final doc = await repo.importLocal(
+      Uint8List.fromList(utf8.encode('😀 café source')),
+      'source.txt',
+    );
+    final locator = {'passage_id': 'p0', 'start': 2, 'end': 6};
+    final created = await repo.createNote(
+      '**Use** *this*',
+      documentId: doc['id'],
+      sourceReference: {'quoted_text': 'café', 'locator_json': locator},
+    );
+    final sourceNote = (await store.all('notes')).single;
+    expect(created['id'], sourceNote['id']);
+    await expectLater(
+      repo.createNote(
+        'Wrong',
+        documentId: doc['id'],
+        sourceReference: {'quoted_text': 'wrong', 'locator_json': locator},
+      ),
+      throwsArgumentError,
+    );
+    final draft = await repo.createDraft(title: 'My research');
+    expect((await store.get('notes', draft['id']))!['title'], 'My research');
+    await expectLater(repo.createDraft(title: ''), throwsArgumentError);
+    expect(draft['body'], '');
+    await repo.appendSourceNote(draft, sourceNote);
+    await expectLater(repo.updateNote(draft, 'Stale edit'), throwsStateError);
+    final current = (await store.get('notes', draft['id']))!;
+    expect(current['body'], '');
+    expect(
+      current['metadata_json']['references'].single['note_key'],
+      sourceNote['metadata_json']['note_key'],
+    );
+    expect(
+      current['metadata_json']['references'].single['note_body'],
+      '**Use** *this*',
+    );
+    await repo.updateNote(current, 'Full article', title: 'My article');
+    final edited = (await store.get('notes', draft['id']))!;
+    expect(edited['metadata_json']['references'].single['quoted_text'], isNull);
+    expect(
+      sourceNote['metadata_json']['source_reference']['quoted_text'],
+      'café',
+    );
+    expect(
+      edited['metadata_json']['references'].single['locator_json']['start'],
+      2,
+    );
+    expect(
+      (await store.get('notes', sourceNote['id']))!['body'],
+      '**Use** *this*',
+    );
+    await repo.createDraft();
+    final another = (await store.all('notes')).firstWhere(
+      (n) => n['metadata_json']?['kind'] == 'draft' && n['id'] != draft['id'],
+    );
+    await repo.appendSourceNote(another, sourceNote);
+    expect(
+      (await store.get(
+        'notes',
+        another['id'],
+      ))!['metadata_json']['references'].length,
+      1,
+    );
+    api.client.close();
+  });
+
   test(
     'anonymous operations export and restart never contact the backend',
     () async {
@@ -439,7 +783,15 @@ void main() {
     );
     final repo = WorkspaceRepository(api, store);
     final doc = await repo.importLocal(bytes, 'original.txt');
+    await store.saveReaderPosition(doc['id'], {
+      'passage_id': 'p0',
+      'fraction': 0.3,
+    });
     await repo.upgrade(1, access());
+    expect(await store.readerPosition(10), {
+      'passage_id': 'p0',
+      'fraction': 0.3,
+    });
     expect(files, 1);
     expect(await store.cachedFile(10), bytes);
     expect(await store.cachedFile(doc['id']), isNull);

@@ -66,6 +66,8 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000/api/v1
 
 Android sharing declares only `ACTION_SEND` for `text/plain`. Internet access is required; Android backups are disabled. Release signing is deliberately not configured with a debug key.
 
+The mobile Android build compiles against Android API 37 to meet `receive_sharing_intent` 1.9.0 requirements, using Android Gradle Plugin 9.1.1 and Gradle 9.3.1. Install Android SDK Platform 37 in Android Studio's SDK Manager before the first build; Gradle can also fetch missing SDK components after accepting their licenses.
+
 iOS has a ShareExtension target, text/web URL activation rules, app-group entitlements, URL scheme, embed phase, and Swift Package dependency. In Xcode, select your development team for Runner and ShareExtension, register `group.com.readingworkspace.mobile`, and provision both bundle identifiers. If changing the app identity, change the group, scheme, extension bundle, background identifier, and Dart registration together. Flutter generates the plugin Swift Package paths before native build. The extension reference is tied to the locked `receive_sharing_intent` version; update it when upgrading the package.
 
 The installed environment has no Android SDK and no full Xcode. Native compilation, provisioning, simulator/device sharing, and OS background scheduling have not been verified here.
@@ -81,3 +83,7 @@ Local files use Laravel's private local disk and application encryption. S3 is a
 Apply migrations, then explicitly grant the demo account: `php artisan subscriptions:grant reader@workspace.test --days=30 --kind=trial` from `backend`. A grant is a local development entitlement and never charges anything. Remove/expire the grant to exercise the web subscription screen. Do not grant automatically during demo creation or signup.
 
 Live Stripe/RevenueCat secrets, products, webhooks, public mobile SDK keys and sandbox acceptance are documented in [subscriptions](features/subscriptions.md). Free mobile builds can start without API configuration; premium release transport requires HTTPS. Native SDK dependencies are bundled/locked, but Android SDK/full Xcode remain prerequisites for native build acceptance.
+
+## Visual note editor dependencies
+
+The visual editor uses locked Tiptap/ProseMirror packages on web and Flutter Quill plus its native bridge on mobile. Run `npm ci` / `flutter pub get` after pulling the changes and rebuild/reinstall native apps; hot reload alone cannot install a native plugin. No cloud credentials or subscription are needed for local mobile editing. Widget tests and analyzer do not establish native plugin/device acceptance.

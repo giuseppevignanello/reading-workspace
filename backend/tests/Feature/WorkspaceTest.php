@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\ExtractDocument;
 use App\Models\Collection;
 use App\Models\Document;
+use App\Models\Highlight;
 use App\Models\Note;
 use App\Models\Subscription;
 use App\Models\User;
@@ -36,9 +37,126 @@ class WorkspaceTest extends TestCase
         return Document::create(['user_id' => $u->id, 'title' => 'A private source', 'type' => 'web_article', 'original_url' => 'https://example.com/article', 'captured_at' => now(), 'extraction_status' => 'ready', 'extracted_text' => 'A clear source passage.', 'content_hash' => 'hash', 'passages' => [['id' => 'p0', 'type' => 'p', 'text' => 'A clear source passage.']]]);
     }
 
+    public function test_shared_notes_edit_globally_and_document_duplicate_is_independent(): void
+    {
+        $user = $this->user();
+        $source = $this->doc($user);
+        $note = $this->postJson('/api/v1/notes', ['body' => 'Shared', 'document_id' => $source->id, 'selected_text' => 'clear', 'locator_json' => ['passage_id' => 'p0', 'start' => 2, 'end' => 7]])->assertCreated()->json();
+        $first = $this->postJson('/api/v1/notes', ['kind' => 'draft', 'body' => 'Authored prose'])->json();
+        $second = $this->postJson('/api/v1/notes', ['kind' => 'draft', 'body' => ''])->json();
+        foreach ([$first, $second] as $draft) {
+            $this->postJson('/api/v1/notes/'.$draft['id'].'/entries', ['version' => 1, 'note_id' => $note['id']])->assertOk()->assertJsonPath('body', $draft['body'])->assertJsonPath('metadata_json.references.0.note_key', $note['metadata_json']['note_key']);
+        }
+        $this->patchJson('/api/v1/notes/'.$note['id'], ['version' => 1, 'body' => 'Updated globally'])->assertOk()->assertJsonPath('metadata_json.note_key', $note['metadata_json']['note_key']);
+        $this->patchJson('/api/v1/notes/'.$note['id'], ['version' => 1, 'body' => 'Stale'])->assertConflict();
+        $this->patchJson('/api/v1/notes/'.$note['id'], ['version' => 2, 'body' => 'Rename', 'title' => 'Not allowed'])->assertUnprocessable();
+        $this->assertSame('Updated globally', Note::find($note['id'])->body);
+        $copy = $this->postJson('/api/v1/notes/'.$note['id'].'/duplicate', ['version' => 2, 'draft_id' => $first['id'], 'draft_version' => 2, 'reference_index' => 0])->assertCreated()->json('note');
+        $this->assertNotSame($note['metadata_json']['note_key'], $copy['metadata_json']['note_key']);
+        $this->assertSame($note['metadata_json']['source_reference'], $copy['metadata_json']['source_reference']);
+        $this->patchJson('/api/v1/notes/'.$copy['id'], ['version' => 1, 'body' => 'Independent'])->assertOk();
+        $this->assertSame('Updated globally', Note::find($note['id'])->body);
+        $this->assertSame($copy['metadata_json']['note_key'], Note::find($first['id'])->metadata_json['references'][0]['note_key']);
+        $this->assertSame($note['metadata_json']['note_key'], Note::find($second['id'])->metadata_json['references'][0]['note_key']);
+        $this->postJson('/api/v1/notes/'.$note['id'].'/duplicate', ['version' => 2, 'draft_id' => $first['id'], 'draft_version' => 2, 'reference_index' => 0])->assertConflict();
+        $this->assertDatabaseCount('notes', 4);
+    }
+
+    public function test_duplicate_requires_subscription_ownership_and_matching_attachment(): void
+    {
+        $other = User::factory()->create();
+        $foreign = Note::create(['user_id' => $other->id, 'body' => 'Private']);
+        $user = $this->user();
+        $source = $this->doc($user);
+        $note = Note::create(['user_id' => $user->id, 'document_id' => $source->id, 'body' => 'Owned']);
+        $draft = Note::create(['user_id' => $user->id, 'body' => '', 'metadata_json' => ['kind' => 'draft', 'references' => []]]);
+        $this->postJson('/api/v1/notes/'.$foreign->id.'/duplicate', ['version' => 1])->assertNotFound();
+        $this->postJson('/api/v1/notes/'.$note->id.'/duplicate', ['version' => 1, 'draft_id' => $foreign->id, 'draft_version' => 1, 'reference_index' => 0])->assertNotFound();
+        $this->postJson('/api/v1/notes/'.$note->id.'/duplicate', ['version' => 1, 'draft_id' => $draft->id, 'draft_version' => 1, 'reference_index' => 0])->assertUnprocessable();
+        $this->postJson('/api/v1/notes/'.$draft->id.'/duplicate', ['version' => 1])->assertUnprocessable();
+        Subscription::where('user_id', $user->id)->update(['ends_at' => now()->subSecond()]);
+        $this->postJson('/api/v1/notes/'.$note->id.'/duplicate', ['version' => 1])->assertStatus(402);
+        $this->assertDatabaseCount('notes', 3);
+    }
+
+    public function test_legacy_attachment_links_before_shared_edit_without_rewriting_saved_text(): void
+    {
+        $user = $this->user();
+        $doc = $this->doc($user);
+        $ref = ['title' => $doc->title, 'content_hash' => 'hash', 'quoted_text' => 'clear', 'locator_json' => ['passage_id' => 'p0', 'start' => 2, 'end' => 7]];
+        $note = Note::create(['user_id' => $user->id, 'document_id' => $doc->id, 'body' => 'Old', 'metadata_json' => ['source_reference' => $ref]]);
+        $draft = Note::create(['user_id' => $user->id, 'body' => "Intro\n\nclear\nOld\n— ".$doc->title, 'metadata_json' => ['kind' => 'draft', 'references' => [array_merge($ref, ['note_body' => 'Old'])]]]);
+        $original = $draft->body;
+        $this->patchJson('/api/v1/notes/'.$note->id, ['version' => 1, 'body' => 'New'])->assertOk();
+        $this->assertSame($original, $draft->fresh()->body);
+        $this->assertSame($note->metadata_json['note_key'], $draft->fresh()->metadata_json['references'][0]['note_key']);
+        $this->assertTrue($draft->fresh()->metadata_json['references'][0]['legacy_embedded']);
+    }
+
+    public function test_ambiguous_legacy_snapshots_remain_historical_after_candidate_edits(): void
+    {
+        $user = $this->user();
+        $doc = $this->doc($user);
+        $ref = ['title' => 'Source', 'quoted_text' => 'clear', 'locator_json' => ['passage_id' => 'p0', 'start' => 2, 'end' => 7]];
+        $first = Note::create(['user_id' => $user->id, 'document_id' => $doc->id, 'body' => 'Same', 'metadata_json' => ['source_reference' => $ref]]);
+        $second = Note::create(['user_id' => $user->id, 'document_id' => $doc->id, 'body' => 'Same', 'metadata_json' => ['source_reference' => $ref]]);
+        $draft = Note::create(['user_id' => $user->id, 'body' => '', 'metadata_json' => ['kind' => 'draft', 'references' => [array_merge($ref, ['note_body' => 'Same'])]]]);
+        $this->postJson('/api/v1/notes/'.$first->id.'/duplicate', ['version' => 1, 'draft_id' => $draft->id, 'draft_version' => 1, 'reference_index' => 0])->assertUnprocessable();
+        $this->assertDatabaseCount('notes', 3);
+        $this->patchJson('/api/v1/notes/'.$first->id, ['version' => 1, 'body' => 'Changed'])->assertOk();
+        $this->assertTrue($draft->fresh()->metadata_json['references'][0]['historical_only']);
+        $this->patchJson('/api/v1/notes/'.$second->id, ['version' => 1, 'body' => 'Other changed'])->assertOk();
+        $this->assertArrayNotHasKey('note_key', $draft->fresh()->metadata_json['references'][0]);
+        $this->assertSame('Same', $draft->fresh()->metadata_json['references'][0]['note_body']);
+    }
+
+    public function test_passage_notes_keep_provenance_when_copied_and_edited(): void
+    {
+        $user = $this->user();
+        $doc = $this->doc($user);
+        $payload = ['body' => 'Use this in the article', 'document_id' => $doc->id, 'selected_text' => 'clear', 'locator_json' => ['passage_id' => 'p0', 'start' => 2, 'end' => 7]];
+        $note = $this->postJson('/api/v1/notes', $payload)->assertCreated()->assertJsonPath('metadata_json.source_reference.quoted_text', 'clear')->assertJsonPath('metadata_json.source_reference.locator_json.content_hash', 'hash')->json();
+        $this->postJson('/api/v1/notes', array_replace($payload, ['selected_text' => 'wrong']))->assertUnprocessable();
+        $draft = $this->postJson('/api/v1/notes', ['kind' => 'draft', 'body' => '', 'title' => 'My article'])->assertCreated()->assertJsonPath('body', '')->json();
+        $this->postJson('/api/v1/notes/'.$draft['id'].'/entries', ['version' => 1, 'note_id' => $note['id']])->assertOk()->assertJsonPath('body', '')->assertJsonMissingPath('metadata_json.references.0.quoted_text')->assertJsonPath('metadata_json.references.0.note_body', 'Use this in the article')->assertJsonPath('metadata_json.references.0.locator_json.start', 2);
+        $this->postJson('/api/v1/notes/'.$draft['id'].'/entries', ['version' => 1, 'note_id' => $note['id']])->assertConflict();
+        $this->patchJson('/api/v1/notes/'.$draft['id'], ['version' => 2, 'body' => 'My full article'])->assertOk()->assertJsonMissingPath('metadata_json.references.0.quoted_text');
+        $this->deleteJson('/api/v1/notes/'.$note['id'])->assertNoContent();
+        $this->getJson('/api/v1/notes')->assertJsonMissingPath('0.metadata_json.references.0.quoted_text');
+        $this->patchJson('/api/v1/notes/'.$draft['id'], ['version' => 3, 'body' => ''])->assertOk()->assertJsonPath('body', '');
+    }
+
+    public function test_draft_entries_require_owned_source_notes_owned_drafts_and_subscription(): void
+    {
+        $other = User::factory()->create();
+        $foreign = Note::create(['user_id' => $other->id, 'body' => 'Private']);
+        $user = $this->user();
+        $doc = $this->doc($user);
+        $sourceNote = Note::create(['user_id' => $user->id, 'document_id' => $doc->id, 'body' => 'Source note']);
+        $draft = $this->postJson('/api/v1/notes', ['kind' => 'draft', 'body' => ''])->assertCreated()->json();
+        $this->postJson('/api/v1/notes/'.$draft['id'].'/entries', ['version' => 1, 'note_id' => $foreign->id])->assertNotFound();
+        $this->postJson('/api/v1/notes/'.$foreign->id.'/entries', ['version' => 1, 'note_id' => $sourceNote->id])->assertNotFound();
+        $this->postJson('/api/v1/notes/'.$sourceNote->id.'/entries', ['version' => 1, 'note_id' => $sourceNote->id])->assertUnprocessable();
+        $this->postJson('/api/v1/notes/'.$draft['id'].'/entries', ['version' => 1, 'note_id' => $draft['id']])->assertUnprocessable();
+        Subscription::where('user_id', $user->id)->update(['ends_at' => now()->subSecond()]);
+        $this->postJson('/api/v1/notes/'.$draft['id'].'/entries', ['version' => 1, 'note_id' => $sourceNote->id])->assertStatus(402);
+    }
+
+    public function test_removed_mobile_highlights_are_hidden_but_synced_with_linked_notes(): void
+    {
+        $user = $this->user();
+        $doc = $this->doc($user);
+        $highlight = Highlight::create(['user_id' => $user->id, 'document_id' => $doc->id, 'selected_text' => 'clear', 'locator_json' => ['passage_id' => 'p0', 'start' => 2, 'end' => 7, 'content_hash' => 'hash'], 'color' => 'yellow', 'metadata_json' => ['removed' => true]]);
+        Note::create(['user_id' => $user->id, 'document_id' => $doc->id, 'highlight_id' => $highlight->id, 'body' => 'Preserve this']);
+        $this->getJson('/api/v1/highlights')->assertExactJson([]);
+        $this->getJson('/api/v1/search?q=clear')->assertJsonCount(0, 'highlights');
+        $this->getJson('/api/v1/sync')->assertJsonPath('highlights.0.metadata_json.removed', true)->assertJsonCount(1, 'notes');
+    }
+
     public function test_private_routes_require_authentication(): void
     {
         $this->getJson('/api/v1/documents')->assertUnauthorized();
+        $this->postJson('/api/v1/notes/1/duplicate', ['version' => 1])->assertUnauthorized();
     }
 
     public function test_mobile_registration_returns_token_and_never_password(): void
