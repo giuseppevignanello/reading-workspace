@@ -21,3 +21,7 @@ Collection ownership, search isolation, PostgreSQL FTS/RLS verification, mobile 
 Advanced folders/projects, bulk web actions, publication/source/date controls beyond API support, semantic search, and large annotation pagination are future work. Web library pages contain 50 sources, search groups are capped at 50; home counts describe loaded sources.
 
 When extending this feature, preserve ownership, source provenance, and durable retry/conflict behavior; update this document and the relevant tests with the new contract.
+
+## Mobile search within the open source — 2026-10-16
+
+The mobile reader also offers **Find in text**, separate from library search. It searches only that source's current extracted display text, using case-insensitive literal word/phrase matching, and lists tappable occurrence snippets. Selecting one navigates to the matching line/page and marks the occurrence transiently. It works in anonymous local mode without transport; cloud authorization and library FTS contracts are unchanged. Original content, annotations and stored search indexes are untouched. See [reading](reading.md#mobile-find-in-text--2026-10-16) for display-offset mapping, implementation, validation and limitations. Search does not span passage boundaries or search original PDF graphics; hidden repeated margins are excluded.

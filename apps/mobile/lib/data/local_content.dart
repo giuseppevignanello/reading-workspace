@@ -57,7 +57,7 @@ class LocalContent {
           'The source could not be downloaded. Open the original website or retry.',
         );
       }
-      final type = response.headers['content-type'] ?? '';
+      final type = (response.headers['content-type'] ?? '').toLowerCase();
       if (!type.contains('text/html') &&
           !type.contains('application/xhtml+xml')) {
         throw const FormatException('This URL is not a readable HTML article.');

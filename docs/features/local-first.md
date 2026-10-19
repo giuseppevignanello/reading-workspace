@@ -21,3 +21,11 @@ Bounds: article downloads 2 MiB, four redirects; file imports 20 MiB; EPUB 2,000
 ## Validation and limitations
 
 Additional SQLite tests verify highlight toggling, source references, copying notes into multiple drafts and edit conflicts without backend transport. Real SQLite FFI tests verify zero backend transport for local edits/search/files/export and expired leases, original-file export, stable identities, EPUB order and article sanitization. Native PDF extraction, store plugins, share extensions and signed release binaries still need Android/iOS device acceptance. SQLite is app-private and relies on platform/device encryption; it is not encrypted with SQLCipher. Background execution is best effort.
+
+## Startup and capture preferences — 2026-10-19
+
+Mobile still starts anonymously without a backend connection. An interrupted active reading session can open directly into its locally available source; otherwise startup shows Home. A new shared URL takes priority over the previous reader. Installation-wide light/dark appearance restores before the main interface and applies across local/account workspaces without synchronizing any content or preference.
+
+Home's add menu exposes existing document import and Save Link. URL persistence is acknowledged independently from extraction; pending URLs and interrupted article jobs survive reopening. Exact shared URLs reuse an existing local source without replacing its annotations. Reading-session metadata uses the existing SQLite stable UUID identity, while appearance and the serialized pending-share queue use existing secure storage. No new dependencies, account requirement, backend/AI/telemetry call, source schema or migration acknowledgement change is introduced.
+
+See [reading](reading.md#application-appearance-and-active-session-restoration--2026-10-19) and [capture](capture.md#immediate-mobile-capture-and-share-visibility--2026-10-19) for behavior, contracts, tests and limitations. Real SQLite and full-workspace widget regressions exercise these flows with backend transport forbidden. Native-device acceptance remains outstanding.

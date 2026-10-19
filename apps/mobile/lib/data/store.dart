@@ -231,6 +231,24 @@ class LocalStore {
     await setMeta('reader_position:$uuid', jsonEncode(position));
   }
 
+  Future<void> setActiveReader(int documentId) async =>
+      setMeta('active_reader', await identity('documents', documentId));
+
+  Future<Map<String, dynamic>?> activeReader() async {
+    final uuid = await meta('active_reader');
+    if (uuid == null) return null;
+    final identities = await db.query(
+      'identities',
+      where: 'entity=? AND uuid=?',
+      whereArgs: ['documents', uuid],
+    );
+    final doc = identities.isEmpty
+        ? null
+        : await get('documents', identities.single['id'] as int);
+    if (doc == null) await setMeta('active_reader', null);
+    return doc;
+  }
+
   Future<String?> meta(String key) async {
     final rows = await db.query('metadata', where: 'key=?', whereArgs: [key]);
     return rows.isEmpty ? null : rows.single['value'] as String?;

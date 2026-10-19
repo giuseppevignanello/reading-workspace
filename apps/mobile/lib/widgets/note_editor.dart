@@ -297,7 +297,7 @@ class _NoteTextEditorState extends State<NoteTextEditor> {
       textField: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border.all(color: const Color(0xffadb7a6)),
+          border: Border.all(color: Theme.of(context).colorScheme.outline),
           borderRadius: BorderRadius.circular(8),
         ),
         child: q.QuillEditor(
@@ -347,7 +347,7 @@ class _NoteTextEditorState extends State<NoteTextEditor> {
                                     .attributes[attribute(tool.$1).key]
                                     ?.value ==
                                 attribute(tool.$1).value
-                            ? const Color(0xffdbe7d1)
+                            ? Theme.of(context).colorScheme.secondaryContainer
                             : null,
                       ),
                       onPressed: widget.enabled ? () => apply(tool.$1) : null,

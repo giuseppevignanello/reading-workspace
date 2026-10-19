@@ -13,6 +13,7 @@ import 'package:mobile/data/mode.dart';
 import 'package:mobile/data/repository.dart';
 import 'package:mobile/data/shared_notes.dart';
 import 'package:mobile/data/store.dart';
+import 'package:mobile/data/reading_preferences.dart';
 
 void main() {
   late LocalStore store;
@@ -33,6 +34,40 @@ void main() {
         .toUtc()
         .toIso8601String(),
   };
+  test('global reading preferences survive reopen independently without dirtying sources or sync', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'reader-preferences-',
+    );
+    final path = '${directory.path}/reader.db';
+    var disk = await LocalStore.open(0, databasePath: path);
+    try {
+      expect((await ReadingPreferences.load(disk)).hideHeaders, isFalse);
+      expect((await ReadingPreferences.load(disk)).hideFooters, isFalse);
+      await disk.put('documents', {
+        'id': -1,
+        'title': 'Original',
+        'passages': [
+          {'id': 'p0', 'text': 'Exact source'},
+        ],
+      });
+      final before = await disk.get('documents', -1);
+      await disk.setMeta(ReadingPreferences.headersKey, 'true');
+      await disk.setMeta(ReadingPreferences.footersKey, 'true');
+      await disk.setMeta(ReadingPreferences.headersKey, 'false');
+      await disk.db.close();
+      disk = await LocalStore.open(0, databasePath: path);
+      final settings = await ReadingPreferences.load(disk);
+      expect(settings.hideHeaders, isFalse);
+      expect(settings.hideFooters, isTrue);
+      expect(await disk.get('documents', -1), before);
+      expect(await disk.meta('dirty'), isNull);
+      expect(await disk.db.query('outbox'), isEmpty);
+    } finally {
+      await disk.db.close();
+      await directory.delete(recursive: true);
+    }
+  });
+
   test('device reading checkpoint survives a database reopen without changing source, progress or sync state', () async {
     final directory = await Directory.systemTemp.createTemp(
       'reading-checkpoint-',
@@ -55,6 +90,7 @@ void main() {
       });
       final source = await disk.get('documents', -1);
       final progress = await disk.get('reading_progress', -1);
+      await disk.setActiveReader(-1);
       await disk.saveReaderPosition(-1, {'passage_id': 'p0', 'fraction': 0.42});
       await disk.db.close();
       disk = await LocalStore.open(0, databasePath: path);
@@ -62,6 +98,7 @@ void main() {
         'passage_id': 'p0',
         'fraction': 0.42,
       });
+      expect(await disk.activeReader(), source);
       expect(await disk.get('documents', -1), source);
       expect(await disk.get('reading_progress', -1), progress);
       expect(await disk.meta('dirty'), isNull);
@@ -78,6 +115,17 @@ void main() {
       await disk.db.close();
       await directory.delete(recursive: true);
     }
+  });
+
+  test('deleted or malformed active readers fall back without changing other sources', () async {
+    await store.put('documents', {'id': -1, 'title': 'Retained'});
+    await store.setMeta('active_reader', 'invalid identity');
+    expect(await store.activeReader(), isNull);
+    expect(await store.meta('active_reader'), isNull);
+    await store.setActiveReader(-1);
+    await store.put('documents', {'id': -1, 'deleted_at': '2026-10-19'});
+    expect(await store.activeReader(), isNull);
+    expect(await store.meta('active_reader'), isNull);
   });
 
   test('highlight toggle retains linked notes and source originals without transport', () async {
@@ -783,11 +831,13 @@ void main() {
     );
     final repo = WorkspaceRepository(api, store);
     final doc = await repo.importLocal(bytes, 'original.txt');
+    await store.setActiveReader(doc['id']);
     await store.saveReaderPosition(doc['id'], {
       'passage_id': 'p0',
       'fraction': 0.3,
     });
     await repo.upgrade(1, access());
+    expect((await store.activeReader())!['id'], 10);
     expect(await store.readerPosition(10), {
       'passage_id': 'p0',
       'fraction': 0.3,

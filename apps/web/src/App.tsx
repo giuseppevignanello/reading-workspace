@@ -1,3 +1,10 @@
+import {
+  readPreference,
+  writePreference,
+  savedTheme,
+  readCheckpoint,
+  type Theme,
+} from "./devicePreferences";
 import { attachedNote, draftAuthoredBody } from "./sharedNotes";
 import { noteSummary } from "./richNote";
 import { NoteBody, NoteEditor } from "./NoteEditor";
@@ -29,6 +36,18 @@ const navigation = [
   "Settings",
 ];
 export default function App() {
+  const [theme, setTheme] = useState<Theme>(savedTheme);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  function changeTheme(value: Theme) {
+    setTheme(value);
+    try {
+      writePreference("reading.theme", value);
+    } catch {
+      setError("Could not save theme. This choice applies for this session.");
+    }
+  }
   const [user, setUser] = useState<User | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
@@ -57,24 +76,35 @@ export default function App() {
   );
   const refreshSequence = useRef(0);
   const sessionEpoch = useRef(0);
-  function changeUser(next: User | null) {
-    sessionEpoch.current++;
-    refreshSequence.current++;
-    setSelected(null);
-    setItems([]);
-    setNotes([]);
-    setHighlights([]);
-    setCollections([]);
-    setTags([]);
-    setQuery("");
-    setActiveSearch("");
-    setCollectionFilter(null);
-    setTagFilter(null);
-    setFilter("");
-    setPage(1);
-    setView("Home");
-    setUser(next);
-  }
+  const userId = user?.id;
+  const changeUser = useCallback(
+    (next: User | null) => {
+      if (userId) {
+        try {
+          writePreference(`reading.active:${userId}`, null);
+        } catch {
+          /* Authorization still clears all in-memory reader state. */
+        }
+      }
+      sessionEpoch.current++;
+      refreshSequence.current++;
+      setSelected(null);
+      setItems([]);
+      setNotes([]);
+      setHighlights([]);
+      setCollections([]);
+      setTags([]);
+      setQuery("");
+      setActiveSearch("");
+      setCollectionFilter(null);
+      setTagFilter(null);
+      setFilter("");
+      setPage(1);
+      setView("Home");
+      setUser(next);
+    },
+    [userId, setUser],
+  );
   const refresh = useCallback(async () => {
     if (
       !user?.entitlement?.active ||
@@ -143,7 +173,7 @@ export default function App() {
             entitlement: { ...user.entitlement, active: false },
           });
       });
-  }, [user, refresh]);
+  }, [user, refresh, changeUser]);
   useEffect(() => {
     if (!user?.entitlement?.active) return;
     const timer = setInterval(
@@ -158,7 +188,7 @@ export default function App() {
       5000,
     );
     return () => clearInterval(timer);
-  }, [user, refresh]);
+  }, [user, refresh, changeUser]);
   useEffect(() => {
     if (!user?.entitlement.active || !user.entitlement.ends_at) return;
     const delay = Math.max(
@@ -175,7 +205,66 @@ export default function App() {
       delay,
     );
     return () => clearTimeout(timer);
+  }, [user, changeUser]);
+  const restoredFor = useRef<number | null>(null);
+  const navigationGeneration = useRef(0);
+  useEffect(() => {
+    if (
+      !user?.entitlement?.active ||
+      !user.entitlement.ends_at ||
+      Date.parse(user.entitlement.ends_at) <= Date.now() ||
+      restoredFor.current === user.id
+    )
+      return;
+    restoredFor.current = user.id;
+    const key = `reading.active:${user.id}`;
+    const id = Number(readPreference(key));
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    const epoch = sessionEpoch.current;
+    const generation = navigationGeneration.current;
+    let cancelled = false;
+    let settled = false;
+    api<Document>(`documents/${id}`)
+      .then((source) => {
+        if (
+          !cancelled &&
+          epoch === sessionEpoch.current &&
+          generation === navigationGeneration.current
+        )
+          setSelected(source);
+      })
+      .catch((e) => {
+        if (cancelled || epoch !== sessionEpoch.current) return;
+        if (e instanceof ApiError && [403, 404, 410].includes(e.status)) {
+          try {
+            writePreference(key, null);
+          } catch {
+            /* Home remains usable. */
+          }
+        } else
+          setError(
+            "Could not restore reading session. Reopen the source from your library.",
+          );
+      })
+      .finally(() => {
+        settled = true;
+      });
+    return () => {
+      cancelled = true;
+      if (!settled) restoredFor.current = null;
+    };
   }, [user]);
+  function leaveReader() {
+    navigationGeneration.current++;
+    if (user) {
+      try {
+        writePreference(`reading.active:${user.id}`, null);
+      } catch {
+        setError("Could not clear saved reading session.");
+      }
+    }
+    setSelected(null);
+  }
   const latestMetadata = selectedSnapshot
     ? items.find((d) => d.id === selectedSnapshot.id)
     : undefined;
@@ -200,11 +289,21 @@ export default function App() {
     }
   }, [selectedSnapshot, latestMetadata]);
   async function openDocument(d: Document, passageId?: string) {
+    const generation = ++navigationGeneration.current;
     const epoch = sessionEpoch.current;
     try {
       const source = await api<Document>(`documents/${d.id}`);
-      if (epoch === sessionEpoch.current)
+      if (
+        epoch === sessionEpoch.current &&
+        generation === navigationGeneration.current
+      ) {
         setSelected({ ...source, open_passage_id: passageId });
+        try {
+          writePreference(`reading.active:${user!.id}`, String(source.id));
+        } catch {
+          setError("Could not save reading session.");
+        }
+      }
     } catch (e) {
       setError((e as Error).message);
     }
@@ -243,7 +342,7 @@ export default function App() {
           className="brand"
           href="#"
           onClick={() => {
-            setSelected(null);
+            leaveReader();
             setView("Home");
           }}
         >
@@ -260,7 +359,7 @@ export default function App() {
                 setPage(1);
                 setActiveSearch("");
                 setFilter("");
-                setSelected(null);
+                leaveReader();
                 setCollectionFilter(null);
                 setTagFilter(null);
                 setMenu(false);
@@ -282,7 +381,7 @@ export default function App() {
             }
             key={c.id}
             onClick={() => {
-              setSelected(null);
+              leaveReader();
               setView("All items");
               setCollectionFilter(c.id);
               setPage(1);
@@ -323,6 +422,12 @@ export default function App() {
           </button>
           <span>{selected ? "Library / " + selected.title : view}</span>
           <div>
+            <button
+              aria-label="Toggle light/dark theme"
+              onClick={() => changeTheme(theme === "dark" ? "light" : "dark")}
+            >
+              {theme === "dark" ? "☀ Light" : "☾ Dark"}
+            </button>
             <label className="upload-button">
               ↑ Import
               <input
@@ -354,12 +459,16 @@ export default function App() {
         )}
         {selected ? (
           <Reader
+            key={`${user.id}:${selected.id}`}
+            theme={theme}
+            onTheme={changeTheme}
+            checkpointKey={`reading.position:${user.id}:${selected.id}`}
             document={selected}
             notes={notes.filter((n) => n.document_id === selected.id)}
             highlights={highlights.filter((h) => h.document_id === selected.id)}
             collections={collections}
             drafts={notes.filter((n) => n.metadata_json?.kind === "draft")}
-            onBack={() => setSelected(null)}
+            onBack={() => leaveReader()}
             onRefresh={refresh}
             onError={setError}
             onUpdate={setSelected}
@@ -722,7 +831,7 @@ export default function App() {
               await api("captures", "POST", data);
               await refresh();
               setView("All items");
-              setSelected(null);
+              leaveReader();
               setCaptureOpen(false);
             })
           }
@@ -1524,6 +1633,9 @@ function Settings({
   );
 }
 function Reader({
+  theme,
+  onTheme,
+  checkpointKey,
   document: d,
   notes,
   highlights,
@@ -1534,6 +1646,9 @@ function Reader({
   onError,
   onUpdate,
 }: {
+  theme: Theme;
+  onTheme: (theme: Theme) => void;
+  checkpointKey: string;
   document: Document;
   notes: Note[];
   highlights: Highlight[];
@@ -1546,7 +1661,6 @@ function Reader({
 }) {
   const [size, setSize] = useState(19),
     [spacing, setSpacing] = useState(1.8),
-    [theme, setTheme] = useState("paper"),
     [tab, setTab] = useState("Notes"),
     [note, setNote] = useState(""),
     [panelOpen, setPanelOpen] = useState(false),
@@ -1595,44 +1709,125 @@ function Reader({
         : null)
     );
   }
+  const positionReady = useRef(false);
+  const currentPosition = useRef<{
+    passage_id: string;
+    fraction: number;
+  } | null>(null);
   useEffect(() => {
-    api<Progress>(`documents/${d.id}/progress`)
-      .then((p) => {
-        setProgress(p);
-        const id = d.open_passage_id ?? p.position_data_json?.passage_id;
-        if (id)
-          setTimeout(
-            () => window.document.getElementById(id)?.scrollIntoView(),
-            100,
-          );
-      })
-      .catch((e) => onError(e.message));
-  }, [d.id, d.open_passage_id, onError]);
+    let cancelled = false;
+    positionReady.current = false;
+    async function restore() {
+      let progress: Progress | null = null;
+      try {
+        progress = await api<Progress>(`documents/${d.id}/progress`);
+      } catch (e) {
+        if (!cancelled) onError((e as Error).message);
+      }
+      if (cancelled) return;
+      if (progress) setProgress(progress);
+      const saved = readCheckpoint(checkpointKey);
+      const id = [
+        d.open_passage_id,
+        saved?.passage_id,
+        progress?.position_data_json?.passage_id,
+      ].find((id) => id && d.passages?.some((p) => p.id === id));
+      if (id) {
+        const el = window.document.getElementById(id);
+        if (el) {
+          el.scrollIntoView({ block: "start" });
+          if (
+            !d.open_passage_id &&
+            id === saved?.passage_id &&
+            saved.fraction > 0
+          ) {
+            const container = el.closest("main");
+            const offset = el.getBoundingClientRect().height * saved.fraction;
+            if (container && container.scrollHeight > container.clientHeight)
+              container.scrollTop += offset;
+            else window.scrollBy(0, offset);
+          }
+          setActivePassage(id);
+          currentPosition.current = {
+            passage_id: id,
+            fraction:
+              !d.open_passage_id && id === saved?.passage_id
+                ? saved.fraction
+                : 0,
+          };
+        }
+      }
+      positionReady.current = true;
+    }
+    void restore();
+    return () => {
+      cancelled = true;
+      positionReady.current = false;
+    };
+  }, [d.id, d.open_passage_id, d.passages, checkpointKey, onError]);
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let storageFailed = false;
+    function flush() {
+      clearTimeout(timer);
+      timer = undefined;
+      const position = currentPosition.current;
+      if (!position) return;
+      try {
+        writePreference(checkpointKey, JSON.stringify(position));
+      } catch {
+        if (!storageFailed) onError("Could not save reading position.");
+        storageFailed = true;
+      }
+    }
     function track() {
+      if (!positionReady.current) return;
       const passages = d.passages ?? [];
       let closest = passages[0]?.id ?? "";
+      let fraction = 0;
       let distance = Infinity;
+      const container = article.current?.closest("main");
+      const first =
+        passages[0] && window.document.getElementById(passages[0].id);
+      const inset = first
+        ? parseFloat(window.getComputedStyle(first).scrollMarginTop) || 0
+        : 0;
+      const top =
+        inset +
+        (container && container.scrollHeight > container.clientHeight
+          ? container.getBoundingClientRect().top
+          : 0);
       for (const p of passages) {
         const el = window.document.getElementById(p.id);
         if (!el) continue;
         const rect = el.getBoundingClientRect();
         const delta =
-          rect.top <= 150 && rect.bottom > 150 ? 0 : Math.abs(rect.top - 150);
+          rect.top <= top && rect.bottom > top ? 0 : Math.abs(rect.top - top);
         if (delta < distance) {
           closest = p.id;
           distance = delta;
+          fraction =
+            rect.height > 0
+              ? Math.max(0, Math.min(1, (top - rect.top) / rect.height))
+              : 0;
         }
       }
       setActivePassage(closest);
+      if (closest) currentPosition.current = { passage_id: closest, fraction };
+      timer ??= setTimeout(flush, 600);
     }
     window.addEventListener("scroll", track, true);
     window.addEventListener("resize", track);
+    window.addEventListener("pagehide", flush);
+    window.document.addEventListener("visibilitychange", flush);
     return () => {
       window.removeEventListener("scroll", track, true);
       window.removeEventListener("resize", track);
+      window.removeEventListener("pagehide", flush);
+      window.document.removeEventListener("visibilitychange", flush);
+      flush();
     };
-  }, [d.passages]);
+  }, [d.passages, checkpointKey, onError]);
   function openNotes() {
     keepBuffer();
     const next = currentAnchor();
@@ -1806,7 +2001,7 @@ function Reader({
             <select
               aria-label="Reader theme"
               value={theme}
-              onChange={(e) => setTheme(e.target.value)}
+              onChange={(e) => onTheme(e.target.value as Theme)}
             >
               <option value="paper">Paper</option>
               <option value="light">Light</option>

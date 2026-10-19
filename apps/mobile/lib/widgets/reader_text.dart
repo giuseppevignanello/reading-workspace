@@ -1,3 +1,5 @@
+typedef SourceTextRange = ({int start, int end});
+
 /// A display-only view of a passage. Annotation ranges always address [source].
 class ReaderText {
   final String source;
@@ -7,7 +9,48 @@ class ReaderText {
 
   ReaderText._(this.source, this.text, this._starts, this._ends);
 
-  factory ReaderText(String source, {bool reflow = false, bool pdf = false}) {
+  factory ReaderText(
+    String source, {
+    bool reflow = false,
+    bool pdf = false,
+    List<SourceTextRange> omitted = const [],
+  }) {
+    if (omitted.isNotEmpty) {
+      final ranges =
+          omitted
+              .where(
+                (r) =>
+                    r.start >= 0 && r.end > r.start && r.end <= source.length,
+              )
+              .toList()
+            ..sort((a, b) => a.start.compareTo(b.start));
+      if (ranges.isEmpty) return ReaderText(source, reflow: reflow, pdf: pdf);
+      final filtered = StringBuffer();
+      final rawStarts = <int>[], rawEnds = <int>[];
+      var utf16 = 0, point = 0, index = 0;
+      for (final rune in source.runes) {
+        while (index < ranges.length && ranges[index].end <= utf16) {
+          index++;
+        }
+        if (index >= ranges.length || ranges[index].start > utf16) {
+          filtered.writeCharCode(rune);
+          rawStarts.add(point);
+          rawEnds.add(point + 1);
+        }
+        utf16 += rune > 0xffff ? 2 : 1;
+        point++;
+      }
+      final view = ReaderText(filtered.toString(), reflow: reflow, pdf: pdf);
+      final left = view.text.length - view.text.trimLeft().length;
+      final right = view.text.trimRight().length;
+      if (right <= left) return ReaderText._(source, '', [], []);
+      return ReaderText._(
+        source,
+        view.text.substring(left, right),
+        view._starts.sublist(left, right).map((i) => rawStarts[i]).toList(),
+        view._ends.sublist(left, right).map((i) => rawEnds[i - 1]).toList(),
+      );
+    }
     // Map UTF-16 source boundaries to the API's Unicode code-point offsets.
     final rawOffsets = <int>[];
     var offset = 0;

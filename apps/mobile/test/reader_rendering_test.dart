@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:mobile/widgets/source_notebook_entry.dart';
+import 'package:mobile/widgets/paged_reader.dart';
 import 'package:mobile/widgets/workspace_note_editor.dart';
 import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'package:flutter/material.dart';
@@ -18,7 +19,20 @@ class ReaderStore implements LocalStore {
   final Map<String, dynamic>? progress;
   Map<String, dynamic>? savedPosition;
   int positionWrites = 0;
-  ReaderStore(this.document, {this.progress});
+  final Map<String, String> metadata;
+  @override
+  Future<String?> meta(String key) async => metadata[key];
+  @override
+  Future<void> setMeta(String key, String? value) async {
+    if (value == null) {
+      metadata.remove(key);
+    } else {
+      metadata[key] = value;
+    }
+  }
+
+  ReaderStore(this.document, {this.progress, Map<String, String>? preferences})
+    : metadata = preferences ?? {};
   @override
   Future<Uint8List?> cachedFile(int documentId) async => null;
   @override
@@ -112,6 +126,261 @@ class ReaderRepository extends WorkspaceRepository {
 }
 
 void main() {
+  testWidgets(
+    'global header and footer switches independently filter both readers and subsequent documents',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(500, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final document = <String, dynamic>{
+        'id': -1,
+        'title': 'Margins',
+        'type': 'pdf',
+        'extraction_status': 'ready',
+        'passages': List.generate(
+          4,
+          (i) => {
+            'id': 'p$i',
+            'page': i + 1,
+            'type': 'p',
+            'text':
+                'Running title\n😀 Body ${String.fromCharCode(65 + i)} inter\u00adna-\ntional\nUnique ${String.fromCharCode(97 + i)} line\nPage ${i + 1} of 4',
+          },
+        ),
+      };
+      final original = document['passages'][0]['text'] as String;
+      var requests = 0;
+      final api = WorkspaceApi(
+        client: MockClient((_) async {
+          requests++;
+          throw StateError('No backend');
+        }),
+      );
+      addTearDown(api.client.close);
+      final store = ReaderStore(document);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SourceReader(
+            document: document,
+            repo: ReaderRepository(api, store),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      String shown() => tester
+          .widgetList<SelectableText>(find.byType(SelectableText))
+          .map((w) => w.data ?? '')
+          .join(' ');
+      Future<void> toggle(String title) async {
+        await tester.tap(find.byTooltip('Reading settings'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(SwitchListTile, title));
+        await tester.pumpAndSettle();
+        await tester.tapAt(const Offset(5, 80));
+        await tester.pumpAndSettle();
+      }
+
+      expect(shown(), contains('Running title'));
+      await toggle('Hide repeated headers');
+      expect(shown(), isNot(contains('Running title')));
+      expect(shown(), contains('Page 1 of 4'));
+      final text = tester.widget<SelectableText>(
+        find.byType(SelectableText).first,
+      );
+      final start = text.data!.indexOf('international');
+      text.onSelectionChanged!(
+        TextSelection(baseOffset: start, extentOffset: start + 13),
+        SelectionChangedCause.longPress,
+      );
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      final editor = tester
+          .widget<q.QuillEditor>(find.byType(q.QuillEditor))
+          .controller;
+      editor.replaceText(
+        0,
+        0,
+        'Clean view note',
+        const TextSelection.collapsed(offset: 15),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Save note'));
+      await tester.pumpAndSettle();
+      final reference = store.notes.single['metadata_json']['source_reference'];
+      final locator = reference['locator_json'];
+      expect(reference['quoted_text'], 'inter\u00adna-\ntional');
+      expect(
+        String.fromCharCodes(
+          original.runes
+              .skip(locator['start'])
+              .take(locator['end'] - locator['start']),
+        ),
+        reference['quoted_text'],
+      );
+      // Dismiss the drawer via its modal barrier.
+      await tester.tapAt(const Offset(5, 80));
+      await tester.pumpAndSettle();
+      await toggle('Hide repeated footers');
+      expect(shown(), isNot(contains('Page 1 of 4')));
+      await tester.tap(find.byTooltip('Switch to page turning'));
+      await tester.pumpAndSettle();
+      expect(shown(), isNot(contains('Running title')));
+      expect(shown(), isNot(contains('Page 1 of 4')));
+      await toggle('Hide repeated headers');
+      expect(shown(), contains('Running title'));
+      expect(shown(), isNot(contains('Page 1 of 4')));
+      expect(document['passages'][0]['text'], original);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      final second = {...document, 'id': -2, 'title': 'Another PDF'};
+      final nextStore = ReaderStore(second, preferences: store.metadata);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SourceReader(
+            document: second,
+            repo: ReaderRepository(api, nextStore),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PageView), findsOneWidget);
+      expect(shown(), contains('Running title'));
+      expect(shown(), isNot(contains('Page 1 of 4')));
+      expect(requests, 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'page mode turns screen-sized pages, reserves swipes, and saves exact selected anchors locally',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final raw = List.generate(
+        100,
+        (i) => '😀 para$i inter\u00adna-\ntional words. ',
+      ).join();
+      final document = <String, dynamic>{
+        'id': -1,
+        'title': 'Book',
+        'type': 'text',
+        'extraction_status': 'ready',
+        'passages': [
+          {'id': 'p0', 'type': 'p', 'text': raw},
+          {'id': 'p1', 'type': 'h2', 'text': 'Last heading'},
+        ],
+      };
+      var requests = 0;
+      final api = WorkspaceApi(
+        client: MockClient((_) async {
+          requests++;
+          throw StateError('No backend');
+        }),
+      );
+      addTearDown(api.client.close);
+      final store = ReaderStore(document);
+      Widget reader(int key) => MaterialApp(
+        home: SourceReader(
+          key: ValueKey(key),
+          document: document,
+          repo: ReaderRepository(api, store),
+        ),
+      );
+      await tester.pumpWidget(reader(1));
+      await tester.pumpAndSettle();
+      expect(find.byType(ScrollablePositionedList), findsOneWidget);
+      await tester.tap(find.byTooltip('Switch to page turning'));
+      await tester.pumpAndSettle();
+      expect(store.metadata['reader_mode'], 'pages');
+      expect(find.byType(PageView), findsOneWidget);
+      expect(
+        tester
+            .widget<Scaffold>(find.byType(Scaffold).first)
+            .endDrawerEnableOpenDragGesture,
+        isFalse,
+      );
+      final pager = find.byType(PageView);
+      await tester.dragFrom(
+        Offset(398, tester.getCenter(pager).dy),
+        const Offset(-300, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Page 2'), findsOneWidget);
+      expect(find.text('Save note'), findsNothing);
+      final visible = tester
+          .state<PagedReaderState>(find.byType(PagedReader))
+          .visibleSelection!;
+      expect(visible.start, greaterThan(0));
+      final selectableFinder = find
+          .descendant(of: pager, matching: find.byType(SelectableText))
+          .hitTestable()
+          .first;
+      final selectable = tester.widget<SelectableText>(selectableFinder);
+      expect(selectable.data!.length, lessThan(raw.length));
+      final start = selectable.data!.indexOf('international');
+      expect(start, greaterThanOrEqualTo(0));
+      selectable.onSelectionChanged!(
+        TextSelection(baseOffset: start, extentOffset: start + 13),
+        SelectionChangedCause.longPress,
+      );
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      final editor = tester
+          .widget<q.QuillEditor>(find.byType(q.QuillEditor))
+          .controller;
+      editor.replaceText(
+        0,
+        0,
+        'Page note',
+        const TextSelection.collapsed(offset: 9),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Save note'));
+      await tester.pumpAndSettle();
+      final reference = store.notes.single['metadata_json']['source_reference'];
+      final locator = reference['locator_json'];
+      expect(reference['quoted_text'], 'inter\u00adna-\ntional');
+      expect(
+        String.fromCharCodes(
+          raw.runes
+              .skip(locator['start'])
+              .take(locator['end'] - locator['start']),
+        ),
+        reference['quoted_text'],
+      );
+      expect(locator['start'], greaterThan(0));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      final saved = Map<String, dynamic>.from(store.savedPosition!);
+      expect(saved['fraction'], greaterThan(0));
+      await tester.pumpWidget(reader(2));
+      await tester.pumpAndSettle();
+      expect(find.text('Page 2'), findsOneWidget);
+      await tester.tap(find.byTooltip('Next page'));
+      await tester.pumpAndSettle();
+      expect(find.text('Page 3'), findsOneWidget);
+      await tester.tap(find.byTooltip('Previous page'));
+      await tester.pumpAndSettle();
+      expect(find.text('Page 2'), findsOneWidget);
+      await tester.tap(find.byTooltip('Switch to vertical scrolling'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ScrollablePositionedList), findsOneWidget);
+      expect(
+        tester
+            .widget<Scaffold>(find.byType(Scaffold).first)
+            .endDrawerEnableOpenDragGesture,
+        isTrue,
+      );
+      expect(store.metadata['reader_mode'], 'scroll');
+      expect(document['passages'][0]['text'], raw);
+      expect(requests, 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+  );
+
   testWidgets(
     'PDF reader hides PDFium division marker in the reported phrase without rewriting text',
     (tester) async {
@@ -766,7 +1035,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Save note'),
+        find.text('Update note'),
         180,
         scrollable: find
             .descendant(
@@ -775,7 +1044,7 @@ void main() {
             )
             .first,
       );
-      await tester.tap(find.text('Save note'));
+      await tester.tap(find.text('Update note'));
       await tester.pumpAndSettle();
       expect((await store.all('notes')).single['body'], 'An edited thought');
       expect((await store.all('notes')).single['version'], 2);
@@ -786,7 +1055,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byType(FloatingActionButton));
       await tester.pumpAndSettle();
-      expect(find.text('Edit note: An edited thought'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(Drawer),
+          matching: find.text('An edited thought'),
+        ),
+        findsOneWidget,
+      );
       rich = tester
           .widget<q.QuillEditor>(find.byType(q.QuillEditor))
           .controller;

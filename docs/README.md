@@ -41,5 +41,8 @@ This directory is the durable reference for users and future implementation work
 - [Mobile prose reflow and source locators](decisions/009-mobile-prose-reflow.md)
 - [Automatic device reading checkpoints](decisions/010-device-reading-checkpoints.md)
 - [Shared note attachments and independent duplicates](decisions/011-shared-note-attachments.md)
+- [Optional mobile page-turning reader](decisions/012-mobile-page-turning.md)
+- [Reversible repeated page-margin filtering](decisions/013-repeated-page-margins.md)
+- [Application appearance and active reading sessions](decisions/014-application-preferences-and-session.md)
 
 Do not turn a source implementation into a completion claim without the documented acceptance evidence. Credentialed providers, signed native releases, and deployment encryption are configuration and operational work, not automatically guaranteed by source code.

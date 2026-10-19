@@ -1,7 +1,14 @@
 :root {
+  --canvas: #fafbf8;
+  --surface: #fff;
+  --surface-soft: #f0f3eb;
+  --ink: #25352c;
+  --muted: #657466;
+  --border: #dfe5dc;
+  --link: #356a49;
   font-family: "DM Sans", system-ui, sans-serif;
-  color: #25352c;
-  background: #fafbf8;
+  color: var(--ink);
+  background: var(--canvas);
   font-synthesis: none;
 }
 * {
@@ -22,7 +29,7 @@ a.button,
   cursor: pointer;
 }
 button {
-  border: 1px solid #dfe5dc;
+  border: 1px solid var(--border);
   border-radius: 7px;
   padding: 9px 13px;
   background: white;
@@ -36,7 +43,7 @@ button:disabled {
   cursor: wait;
 }
 a {
-  color: #356a49;
+  color: var(--link);
 }
 input,
 textarea,
@@ -44,8 +51,8 @@ select {
   border: 1px solid #dce2d8;
   border-radius: 7px;
   padding: 11px;
-  background: #fff;
-  color: #25352c;
+  background: var(--surface);
+  color: var(--ink);
   max-width: 100%;
 }
 textarea {
@@ -108,7 +115,7 @@ label textarea {
   display: inline-grid;
   place-items: center;
   background: #365e43;
-  color: #fff;
+  color: white;
   width: 31px;
   height: 35px;
   border-radius: 4px 10px 4px 4px;
@@ -485,7 +492,7 @@ h2 > .subtle {
 }
 .modal {
   position: relative;
-  background: #fafbf8;
+  background: var(--canvas);
   padding: 35px;
   width: min(500px, 100%);
   border-radius: 13px;
@@ -830,7 +837,7 @@ mark.pink {
   background: #e8e6df;
 }
 .reader-layout.light {
-  background: #fff;
+  background: var(--surface);
 }
 .reader-layout.dark {
   background: #202b24;
@@ -1065,8 +1072,8 @@ mark.pink {
   width: 100%;
   max-width: 680px;
   padding: clamp(24px, 5vw, 48px);
-  background: #fff;
-  border: 1px solid #dfe5dc;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 20px;
   box-shadow: 0 16px 48px #24392b0a;
 }
@@ -1087,7 +1094,7 @@ mark.pink {
 }
 .subscription-card > p:last-child {
   font-size: 13px;
-  color: #657466;
+  color: var(--muted);
 }
 
 /* Reader annotations stay out of the reading column. */
@@ -1274,4 +1281,121 @@ mark.pink {
   margin: 8px 0;
   padding: 10px;
   border-left: 2px solid #adb7a6;
+}
+
+/* The application palette also covers dialogs and editors outside the reader. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #1b261f;
+  --surface: #253229;
+  --surface-soft: #304035;
+  --ink: #e3e8dd;
+  --muted: #b7c5b1;
+  --border: #50614f;
+  --link: #b3d59e;
+}
+:root[data-theme="dark"]
+  :is(
+    .sidebar,
+    .topbar,
+    .modal,
+    .context,
+    .note-drawer,
+    .auth-card,
+    .subscription-gate,
+    .reading-card,
+    .note-card
+  ) {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--border);
+}
+:root[data-theme="dark"]
+  :is(
+    button:hover,
+    .active,
+    .notice,
+    .stat,
+    .quiet-callout,
+    .position-navigation,
+    .reader-position,
+    .visual-note-editor,
+    .note-format-toolbar button[aria-pressed="true"]
+  ) {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+:root[data-theme="dark"]
+  :is(
+    .subtle,
+    .eyebrow,
+    small,
+    .source-line,
+    .date,
+    .group-row,
+    .collection-link,
+    .brand,
+    .reader-position-controls
+  ) {
+  color: var(--muted);
+}
+:root[data-theme="dark"]
+  :is(input, select, textarea, .ProseMirror, .note-position-bar) {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--border);
+}
+:root[data-theme="dark"] :is(.error, .status.failed, .status.unsupported) {
+  background: #48332c;
+  color: #ffd3bd;
+}
+:root[data-theme="dark"] mark {
+  color: #25352c;
+}
+
+:root[data-theme="dark"]
+  :is(
+    .stats,
+    .count,
+    .avatar,
+    .status,
+    .document-icon,
+    .note-checkpoints,
+    .auth-story
+  ) {
+  background: var(--surface-soft);
+  color: var(--ink);
+  border-color: var(--border);
+}
+:root[data-theme="dark"]
+  :is(
+    nav button,
+    .nav-symbol,
+    .text-button,
+    .stats span,
+    .card-arrow,
+    .context-note small,
+    .auth small,
+    .auth-story > p:last-child
+  ) {
+  color: var(--muted);
+}
+:root[data-theme="dark"]
+  :is(
+    nav button.active,
+    .collection-link.active,
+    .context-tabs button.active,
+    .checkpoint-buttons [aria-current],
+    .note-format-toolbar [aria-pressed="true"]
+  ) {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+:root[data-theme="dark"] :is(.status.failed, .status.unsupported, .error) {
+  background: #48332c;
+  color: #ffd3bd;
+}
+:root[data-theme="dark"]
+  :is(.stats, .item-list, .item-row, .reader-toolbar, .note-card, .group-row) {
+  border-color: var(--border);
 }

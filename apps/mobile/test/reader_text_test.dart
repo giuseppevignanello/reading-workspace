@@ -2,6 +2,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/widgets/reader_text.dart';
 
 void main() {
+  test('omitted page lines compose with reflow while source selections retain hidden interior text', () {
+    const source =
+        '😀 Header\none\nRepeated margin\ninter\u00adnational\nFooter';
+    final view = ReaderText(
+      source,
+      reflow: true,
+      omitted: [
+        (start: 0, end: source.indexOf('one')),
+        (start: source.indexOf('Repeated'), end: source.indexOf('inter')),
+        (start: source.indexOf('Footer'), end: source.length),
+      ],
+    );
+    expect(view.text, 'one international');
+    final range = view.selection(0, view.text.length)!;
+    expect(range.start, '😀 Header\n'.runes.length);
+    expect(range.quote, 'one\nRepeated margin\ninter\u00adnational');
+    expect(
+      String.fromCharCodes(
+        source.runes.skip(range.start).take(range.end - range.start),
+      ),
+      range.quote,
+    );
+    expect(
+      ReaderText(source, omitted: [(start: -1, end: 1)]).text,
+      ReaderText(source).text,
+    );
+  });
+
   test('PDFium word-division marker vanishes in the reported phrase', () {
     const expected =
         "has helped convince the world that Etiopians' natural state was starvation";

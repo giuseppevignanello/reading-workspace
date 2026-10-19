@@ -56,26 +56,38 @@ class WorkspaceRepository {
     }
   }
 
+  bool _upgrading = false;
   Future<void> upgrade(int userId, Map<String, dynamic> access) async {
-    final bound = await store.meta('cloud_user_id');
-    if (bound != null && bound != '$userId') {
-      throw StateError(
-        'This workspace belongs to another account. Sign out before using a different account.',
-      );
+    if (_upgrading) throw StateError('Upgrade is already in progress.');
+    _upgrading = true;
+    try {
+      final bound = await store.meta('cloud_user_id');
+      if (bound != null && bound != '$userId') {
+        throw StateError(
+          'This workspace belongs to another account. Sign out before using a different account.',
+        );
+      }
+      entitlement = CloudEntitlement.fromJson(access);
+      if (entitlement?.active != true) {
+        await localOnly();
+        throw StateError(
+          'An active subscription is required. Your local data is unchanged.',
+        );
+      }
+      // Drain on-device jobs before disabling edits/freezing the snapshot.
+      // New jobs may have arrived while an earlier download was pending.
+      while (_articleJobs.isNotEmpty) {
+        await Future.wait(_articleJobs.values.toList());
+      }
+      mode = WorkspaceMode.migrating;
+      api.backendEnabled = true;
+      await store.setMeta('entitlement', jsonEncode(entitlement!.toJson()));
+      await store.setMeta('cloud_user_id', '$userId');
+      await store.setMeta('mode', 'migrating');
+      await WorkspaceMigrator(this).run();
+    } finally {
+      _upgrading = false;
     }
-    entitlement = CloudEntitlement.fromJson(access);
-    if (entitlement?.active != true) {
-      await localOnly();
-      throw StateError(
-        'An active subscription is required. Your local data is unchanged.',
-      );
-    }
-    await store.setMeta('entitlement', jsonEncode(entitlement!.toJson()));
-    await store.setMeta('cloud_user_id', '$userId');
-    mode = WorkspaceMode.migrating;
-    api.backendEnabled = true;
-    await store.setMeta('mode', 'migrating');
-    await WorkspaceMigrator(this).run();
   }
 
   Future<Map<String, dynamic>> importLocal(
@@ -142,10 +154,13 @@ class WorkspaceRepository {
                 document['metadata_json']?['local_snapshot']?['filename'] ??
                 '${document['title']}.${document['type'] == 'text' ? 'txt' : document['type']}',
           );
+    final current = await store.get('documents', document['id']);
+    if (current == null) return;
     await stage('update_document', 'documents', {
-      ...document,
+      ...current,
       ...result,
-      'version': (document['version'] ?? 1) + 1,
+      'extraction_error_code': null,
+      'version': (current['version'] ?? 1) + 1,
     }, {});
   }
 
@@ -191,16 +206,47 @@ class WorkspaceRepository {
     });
   }
 
+  final Map<int, Future<void>> _articleJobs = {};
+
+  Future<void> prepareArticle(int id) => _articleJobs.putIfAbsent(id, () async {
+    try {
+      final doc = await store.get('documents', id);
+      if (doc == null) return;
+      try {
+        await retryLocal(doc);
+      } catch (e) {
+        final current = await store.get('documents', id);
+        if (current != null) {
+          await store.put('documents', {
+            ...current,
+            'extraction_status': 'failed',
+            'extraction_error_code': e.toString(),
+          });
+        }
+      }
+    } finally {
+      _articleJobs.remove(id);
+    }
+  });
+
   Future<Map<String, dynamic>> capture(
     String url, {
+    bool extract = true,
+    bool reuseExisting = false,
     List<String> tags = const [],
     List<int> collectionIds = const [],
   }) async {
     final uri = Uri.tryParse(url);
-    if (uri == null ||
-        !['http', 'https'].contains(uri.scheme) ||
-        uri.host.isEmpty) {
+    if (uri == null || !LocalContent.supportedUrl(uri)) {
       throw ArgumentError('Enter a valid HTTP or HTTPS URL');
+    }
+    if (reuseExisting) {
+      final existing = (await store.all('documents'))
+          .where(
+            (doc) => doc['type'] == 'web_article' && doc['original_url'] == url,
+          )
+          .firstOrNull;
+      if (existing != null) return existing;
     }
     final record = {
       'id': temporaryId(),
@@ -219,15 +265,7 @@ class WorkspaceRepository {
       'collection_ids': collectionIds,
     });
     await organize(record, collectionIds, tags);
-    try {
-      await retryLocal(record);
-    } catch (e) {
-      await store.put('documents', {
-        ...record,
-        'extraction_status': 'failed',
-        'extraction_error_code': e.toString(),
-      });
-    }
+    if (extract) await prepareArticle(record['id'] as int);
     return (await store.get('documents', record['id'] as int))!;
   }
 
@@ -696,7 +734,9 @@ class WorkspaceRepository {
     {'entity_id': h['id'], 'version': h['version'], 'note_text': text},
   );
   Future<void> sync() async {
-    if (syncing || !cloudActive) return;
+    if (syncing || _upgrading || !cloudActive || _articleJobs.isNotEmpty) {
+      return;
+    }
     api.backendEnabled = true;
     syncing = true;
     syncError = null;

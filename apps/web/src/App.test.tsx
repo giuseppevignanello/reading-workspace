@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { fillRich, selectRich } from "./test-editor";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
@@ -1113,5 +1114,177 @@ describe("Reading workspace", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText("Private note A")).not.toBeInTheDocument();
     expect(screen.queryByText("Private source A")).not.toBeInTheDocument();
+  });
+});
+
+describe("device preferences and automatic resume", () => {
+  it("restores the global theme before opening a source and retains it across navigation and remount", async () => {
+    window.localStorage.setItem("reading.theme", "dark");
+    workspaceFixture();
+    const first = render(<App />);
+    await screen.findByRole("button", { name: "Toggle light/dark theme" });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    fireEvent.click(
+      (
+        await screen.findByText("Research source", { selector: "strong" })
+      ).closest("button")!,
+    );
+    expect(await screen.findByLabelText("Reader theme")).toHaveValue("dark");
+    fireEvent.change(screen.getByLabelText("Reader theme"), {
+      target: { value: "light" },
+    });
+    expect(window.localStorage.getItem("reading.theme")).toBe("light");
+    fireEvent.click(screen.getByRole("button", { name: "← Library" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    first.unmount();
+    render(<App />);
+    await screen.findByRole("button", { name: "Toggle light/dark theme" });
+    expect(document.documentElement.dataset.theme).toBe("light");
+  });
+  it("opens a saved reader by ID even when absent from the current library page and restores a device checkpoint", async () => {
+    const base = workspaceFixture([], [], {
+      passages: [
+        { id: "p0", type: "p", text: "First paragraph" },
+        { id: "p1", type: "p", text: "Restored paragraph" },
+      ],
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) =>
+        String(url).includes("/documents?")
+          ? Promise.resolve(
+              new Response(JSON.stringify({ data: [], last_page: 1 })),
+            )
+          : base(url, init),
+      ),
+    );
+    window.localStorage.setItem("reading.active:1", "7");
+    window.localStorage.setItem(
+      "reading.position:1:7",
+      JSON.stringify({ passage_id: "p1", fraction: 0 }),
+    );
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    render(<App />);
+    await screen.findByText("Restored paragraph");
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    expect(
+      scroll.mock.instances.some((el) => (el as Element).id === "p1"),
+    ).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "← Library" }));
+    expect(window.localStorage.getItem("reading.active:1")).toBeNull();
+    scroll.mockRestore();
+  });
+  it("restores under StrictMode without replacing a deliberate navigation", async () => {
+    workspaceFixture();
+    window.localStorage.setItem("reading.active:1", "7");
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await screen.findByLabelText("Reader theme");
+    fireEvent.click(screen.getByRole("button", { name: "← Library" }));
+    expect(window.localStorage.getItem("reading.active:1")).toBeNull();
+    expect(screen.queryByLabelText("Reader theme")).not.toBeInTheDocument();
+  });
+  it("flushes a passage fraction on pagehide without writing synchronized progress", async () => {
+    const calls = workspaceFixture([], [], {
+      passages: [
+        { id: "p0", type: "p", text: "Earlier passage" },
+        { id: "p1", type: "p", text: "Current passage" },
+      ],
+    });
+    window.localStorage.setItem("reading.active:1", "7");
+    render(<App />);
+    await screen.findByText("Current passage");
+    await waitFor(() =>
+      expect(calls.mock.calls.some(([url]) => url.endsWith("/progress"))).toBe(
+        true,
+      ),
+    );
+    const rect = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        return this.id === "p1"
+          ? new DOMRect(0, -500, 500, 2000)
+          : new DOMRect(0, -1200, 500, 200);
+      });
+    fireEvent.scroll(window);
+    fireEvent(window, new Event("pagehide"));
+    expect(
+      JSON.parse(window.localStorage.getItem("reading.position:1:7")!),
+    ).toEqual({ passage_id: "p1", fraction: 0.25 });
+    expect(
+      calls.mock.calls.some(
+        ([url, init]) => url.endsWith("/progress") && init?.method !== "GET",
+      ),
+    ).toBe(false);
+    rect.mockRestore();
+  });
+  it("removes a deleted document session and safely keeps Home", async () => {
+    const base = workspaceFixture();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) =>
+        String(url).endsWith("/documents/7")
+          ? Promise.resolve(
+              new Response(JSON.stringify({ message: "Deleted" }), {
+                status: 404,
+              }),
+            )
+          : base(url, init),
+      ),
+    );
+    window.localStorage.setItem("reading.active:1", "7");
+    render(<App />);
+    await screen.findByText("Welcome back, Reader.");
+    await waitFor(() =>
+      expect(window.localStorage.getItem("reading.active:1")).toBeNull(),
+    );
+    expect(screen.queryByLabelText("Reader theme")).not.toBeInTheDocument();
+  });
+  it("does not request a saved source for an unpaid account or another account", async () => {
+    const base = workspaceFixture();
+    const calls = vi.fn((url: string, init?: RequestInit) =>
+      String(url).endsWith("/me")
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({
+                id: 2,
+                name: "Unpaid",
+                entitlement: { active: false },
+              }),
+            ),
+          )
+        : base(url, init),
+    );
+    vi.stubGlobal("fetch", calls);
+    window.localStorage.setItem("reading.active:1", "7");
+    window.localStorage.setItem("reading.active:2", "7");
+    render(<App />);
+    await screen.findByText(/subscription/i, { selector: "h1" });
+    expect(
+      calls.mock.calls.some(([url]) => String(url).includes("/documents")),
+    ).toBe(false);
+  });
+  it("falls back from corrupt or missing passage checkpoints and reports blocked preference writes", async () => {
+    workspaceFixture();
+    window.localStorage.setItem("reading.active:1", "7");
+    window.localStorage.setItem("reading.position:1:7", "{invalid");
+    render(<App />);
+    await screen.findByLabelText("Reader theme");
+    const storage = vi
+      .spyOn(window.localStorage, "setItem")
+      .mockImplementation(() => {
+        throw new Error("Quota");
+      });
+    fireEvent.change(screen.getByLabelText("Reader theme"), {
+      target: { value: "dark" },
+    });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not save theme",
+    );
+    storage.mockRestore();
   });
 });
