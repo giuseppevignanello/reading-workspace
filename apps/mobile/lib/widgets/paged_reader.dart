@@ -19,6 +19,7 @@ class PagedReader extends StatefulWidget {
   final String? initialPassage;
   final double initialFraction;
   final Object? displayRevision;
+  final double textRightInset;
 
   const PagedReader({
     super.key,
@@ -30,6 +31,7 @@ class PagedReader extends StatefulWidget {
     this.initialPassage,
     this.initialFraction = 0,
     this.displayRevision,
+    this.textRightInset = 0,
   });
 
   @override
@@ -117,11 +119,17 @@ class PagedReaderState extends State<PagedReader> {
       final style = _defaultStyle.merge(
         widget.style(widget.passages[_passage]),
       );
-      final painter = TextPainter(
-        text: TextSpan(text: text.substring(_offset), style: style),
-        textDirection: _direction,
-        textScaler: _scaler,
-      )..layout(maxWidth: _width);
+      final painter =
+          TextPainter(
+            text: TextSpan(text: text.substring(_offset), style: style),
+            textDirection: _direction,
+            textScaler: _scaler,
+          )..layout(
+            maxWidth: (_width - widget.textRightInset).clamp(
+              1,
+              double.infinity,
+            ),
+          );
       final lines = painter.computeLineMetrics();
       var used = 0.0, count = 0;
       for (final line in lines) {
@@ -144,16 +152,22 @@ class PagedReaderState extends State<PagedReader> {
         end = _offset + painter.getLineBoundary(pos).start;
       }
       if (end <= _offset) end = text.length;
-      final slicePainter = TextPainter(
-        text: TextSpan(
-          text: text
-              .substring(_offset, end)
-              .replaceFirst(RegExp(r'[\r\n]+$'), ''),
-          style: style,
-        ),
-        textDirection: _direction,
-        textScaler: _scaler,
-      )..layout(maxWidth: _width);
+      final slicePainter =
+          TextPainter(
+            text: TextSpan(
+              text: text
+                  .substring(_offset, end)
+                  .replaceFirst(RegExp(r'[\r\n]+$'), ''),
+              style: style,
+            ),
+            textDirection: _direction,
+            textScaler: _scaler,
+          )..layout(
+            maxWidth: (_width - widget.textRightInset).clamp(
+              1,
+              double.infinity,
+            ),
+          );
       final height = slicePainter.height;
       slicePainter.dispose();
       painter.dispose();
@@ -237,6 +251,7 @@ class PagedReaderState extends State<PagedReader> {
       final height = (constraints.maxHeight - 80).clamp(1.0, double.infinity);
       final signature = Object.hash(
         widget.displayRevision,
+        widget.textRightInset,
         width,
         height,
         _scaler,

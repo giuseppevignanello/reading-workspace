@@ -4,6 +4,7 @@ This directory is the durable reference for users and future implementation work
 
 ## Start here
 
+- [Technical and product brief for go-to-market planning](project-brief-for-go-to-market.md): self-contained AI-agent handoff covering implementation, commercial boundaries, claims, and launch constraints.
 - [Implementation status](status.md): verified behavior and outstanding acceptance.
 - [Setup](setup.md): development environment and platform configuration.
 - [Installare l'app Android sul proprio telefono](android-installazione.md): APK debug, firma release, USB e aggiornamenti con conservazione dei dati locali.
@@ -44,5 +45,7 @@ This directory is the durable reference for users and future implementation work
 - [Optional mobile page-turning reader](decisions/012-mobile-page-turning.md)
 - [Reversible repeated page-margin filtering](decisions/013-repeated-page-margins.md)
 - [Application appearance and active reading sessions](decisions/014-application-preferences-and-session.md)
+- [Mobile selection annotations](decisions/015-mobile-selection-annotations.md)
+- [Note deletion and durable tombstones](decisions/016-note-deletion-tombstones.md)
 
 Do not turn a source implementation into a completion claim without the documented acceptance evidence. Credentialed providers, signed native releases, and deployment encryption are configuration and operational work, not automatically guaranteed by source code.

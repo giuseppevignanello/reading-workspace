@@ -24,10 +24,13 @@ import 'data/reading_checkpoint.dart';
 import 'data/reading_preferences.dart';
 import 'widgets/reading_preferences_panel.dart';
 import 'widgets/capture_dialog.dart';
+import 'widgets/create_collection_dialog.dart';
 import 'widgets/repeated_page_margins.dart';
 import 'multi_source_ai.dart';
 import 'widgets/note_editor.dart';
 import 'widgets/reader_text.dart';
+import 'widgets/reader_annotations.dart';
+import 'widgets/delete_note_dialog.dart';
 import 'widgets/reader_search.dart';
 import 'widgets/paged_reader.dart';
 import 'widgets/workspace_note_editor.dart';
@@ -609,31 +612,20 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   }
 
   Future<void> createCollection() async {
-    final text = TextEditingController();
-    await showDialog(
+    final repository = repo!;
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New collection'),
-        content: TextField(
-          controller: text,
-          maxLength: 100,
-          decoration: const InputDecoration(labelText: 'Name'),
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () async {
-              if (text.text.trim().isEmpty) return;
-              await repo!.createCollection(text.text.trim());
-              if (ctx.mounted) Navigator.pop(ctx);
-              await refresh();
-              unawaited(sync());
-            },
-            child: const Text('Create'),
-          ),
-        ],
+      builder: (_) => CreateCollectionDialog(
+        onCreate: (name) async {
+          await repository.createCollection(name);
+          if (!mounted || !identical(repo, repository)) return;
+          await act(() async {
+            await refresh();
+            unawaited(sync());
+          });
+        },
       ),
     );
-    text.dispose();
   }
 
   Widget documentList(List<Map<String, dynamic>> values) => values.isEmpty
@@ -798,6 +790,16 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                             'open_passage_id':
                                 n['metadata_json']?['source_reference']?['locator_json']?['passage_id'],
                           }),
+                          onDelete: () async {
+                            if (!await confirmDeleteNote(context) || !mounted) {
+                              return;
+                            }
+                            await act(() async {
+                              await repo!.deleteNote(n);
+                              await refresh();
+                              unawaited(sync());
+                            });
+                          },
                           onEdit: () => noteEditor(n),
                           onAdd: () => chooseDraft(
                             context,
@@ -1751,6 +1753,34 @@ class _SourceReaderState extends State<SourceReader>
     readerKey.currentState?.openEndDrawer();
   }
 
+  Future<void> deleteSourceNote(Map<String, dynamic> note) async {
+    if (noteSaving || !await confirmDeleteNote(context) || !mounted) return;
+    setState(() {
+      noteSaving = true;
+      editorError = null;
+    });
+    try {
+      await widget.repo.deleteNote(note);
+      noteBuffers.remove("edit:${note['id']}");
+      if (!mounted) return;
+      if (editingNote?['id'] == note['id']) {
+        editingNote = null;
+        noteText.clear();
+        noteQuote = null;
+        noteLocator = null;
+        selectedQuote = null;
+        selectedLocator = null;
+        openNotes();
+      }
+      await load();
+      unawaited(widget.repo.sync());
+    } catch (e) {
+      if (mounted) setState(() => editorError = 'Could not delete note: $e');
+    } finally {
+      if (mounted) setState(() => noteSaving = false);
+    }
+  }
+
   Future<Map<String, dynamic>?> saveSourceNote() async {
     if (noteText.text.trim().isEmpty) return null;
     if (editingNote != null && noteText.text == editingNote!['body']) {
@@ -1865,7 +1895,13 @@ class _SourceReaderState extends State<SourceReader>
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                    trailing: const Icon(Icons.edit_outlined),
+                                    trailing: IconButton(
+                                      tooltip: 'Delete note',
+                                      icon: const Icon(Icons.delete_outline),
+                                      onPressed: noteSaving
+                                          ? null
+                                          : () => deleteSourceNote(n),
+                                    ),
                                     onTap: noteSaving
                                         ? null
                                         : () => editSourceNote(n),
@@ -1956,6 +1992,15 @@ class _SourceReaderState extends State<SourceReader>
                               ),
                             ),
                           ),
+                          if (editingNote != null)
+                            IconButton(
+                              tooltip: 'Delete note',
+                              color: Theme.of(context).colorScheme.error,
+                              onPressed: noteSaving
+                                  ? null
+                                  : () => deleteSourceNote(editingNote!),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: OutlinedButton(
@@ -2029,6 +2074,29 @@ class _SourceReaderState extends State<SourceReader>
     end ??= display.text.length;
     final id = p['id'] as String;
     final isHeading = RegExp(r'^h[1-6]$').hasMatch('${p['type']}');
+    final annotations = <ReaderAnnotation>[];
+    void addRange(Map? locator, {Map<String, dynamic>? note}) {
+      if (locator?['passage_id'] != id ||
+          locator?['start'] is! int ||
+          locator?['end'] is! int) {
+        return;
+      }
+      final range = display.displayRange(locator!['start'], locator['end']);
+      if (range == null) return;
+      final from = (range.start - start).clamp(0, end! - start);
+      final to = (range.end - start).clamp(0, end - start);
+      if (to > from) annotations.add(ReaderAnnotation(from, to, note: note));
+    }
+
+    for (final h in highlights) {
+      addRange(h['locator_json']);
+    }
+    for (final n in notes) {
+      addRange(
+        n['metadata_json']?['source_reference']?['locator_json'],
+        note: n,
+      );
+    }
     final selectable = SelectableText(
       display.text.substring(start, end),
       onSelectionChanged: (selection, cause) {
@@ -2070,26 +2138,25 @@ class _SourceReaderState extends State<SourceReader>
           anchors: state.contextMenuAnchors,
           buttonItems: [
             ...buttons,
-            if (!pageMode)
-              ContextMenuButtonItem(
-                label: 'Add passage note',
-                onPressed: () {
-                  final selection = state.textEditingValue.selection;
-                  if (selection.isCollapsed) return;
-                  final range = display.selection(
-                    start + selection.start,
-                    start + selection.end,
-                  );
-                  if (range == null) return;
-                  ContextMenuController.removeAny();
-                  passageNote(range.quote, {
-                    'passage_id': id,
-                    'start': range.start,
-                    'end': range.end,
-                    'content_hash': doc['content_hash'],
-                  });
-                },
-              ),
+            ContextMenuButtonItem(
+              label: 'Add note',
+              onPressed: () {
+                final selection = state.textEditingValue.selection;
+                if (selection.isCollapsed) return;
+                final range = display.selection(
+                  start + selection.start,
+                  start + selection.end,
+                );
+                if (range == null) return;
+                ContextMenuController.removeAny();
+                passageNote(range.quote, {
+                  'passage_id': id,
+                  'start': range.start,
+                  'end': range.end,
+                  'content_hash': doc['content_hash'],
+                });
+              },
+            ),
             ContextMenuButtonItem(
               label: alreadyHighlighted ? 'Remove highlight' : 'Highlight',
               onPressed: () {
@@ -2121,30 +2188,15 @@ class _SourceReaderState extends State<SourceReader>
         : (match.start - start).clamp(0, end - start);
     final to = match == null ? 0 : (match.end - start).clamp(0, end - start);
     final selected = match?.passageId == id && to > from;
-    final text = display.text.substring(start, end);
     return Semantics(
       key: selected && !pageMode ? searchTargetKey : null,
       header: isHeading,
-      child: !selected
-          ? selectable
-          : SelectableText.rich(
-              TextSpan(
-                children: [
-                  TextSpan(text: text.substring(0, from)),
-                  TextSpan(
-                    text: text.substring(from, to),
-                    style: const TextStyle(
-                      backgroundColor: Color(0xffffd966),
-                      color: Colors.black,
-                    ),
-                  ),
-                  TextSpan(text: text.substring(to)),
-                ],
-              ),
-              style: selectable.style,
-              onSelectionChanged: selectable.onSelectionChanged,
-              contextMenuBuilder: selectable.contextMenuBuilder,
-            ),
+      child: ReaderAnnotations(
+        selectable: selectable,
+        annotations: annotations,
+        searchRange: selected ? (start: from, end: to) : null,
+        onOpenNote: editSourceNote,
+      ),
     );
   }
 
@@ -2182,7 +2234,7 @@ class _SourceReaderState extends State<SourceReader>
       ),
       textDirection: Directionality.of(targetContext),
       textScaler: MediaQuery.textScalerOf(targetContext),
-    )..layout(maxWidth: box.size.width);
+    )..layout(maxWidth: box.size.width - ReaderAnnotations.gutter);
     final boxes = painter.getBoxesForSelection(
       TextSelection(baseOffset: result.start, extentOffset: result.end),
     );
@@ -2424,6 +2476,7 @@ class _SourceReaderState extends State<SourceReader>
                   Text(error!, style: const TextStyle(color: Colors.red)),
                 Expanded(
                   child: PagedReader(
+                    textRightInset: ReaderAnnotations.gutter,
                     key: pagedKey,
                     passages: passages,
                     displayRevision: Object.hash(
@@ -2684,16 +2737,6 @@ class _SourceReaderState extends State<SourceReader>
                                     ),
                                   ),
                                 ),
-                            TextButton(
-                              onPressed: () => act(
-                                () => widget.repo.progress(
-                                  doc['id'],
-                                  id,
-                                  index / passages.length,
-                                ),
-                              ),
-                              child: const Text('Resume here'),
-                            ),
                           ],
                         ),
                       );

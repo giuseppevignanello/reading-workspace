@@ -87,3 +87,7 @@ Legacy unkeyed copies are adopted only by unique body/provenance match before a 
 
 
 Document/reference presentation is note-only by default. See reference resolves canonical source-note provenance on demand, with source-passage navigation or a valid original URL. This control does not create a request or change stored annotation text when opened locally. Quotations are not inserted into authored bodies or duplicated by new attachment requests; old quotation-bearing references remain valid migration/export data.
+
+### Note deletion and migration tombstones
+
+`DELETE /notes/{id}` retains its existing authenticated, subscribed-owner soft-delete contract and returns 204. Clients confirm before issuing it. Historical writing-document reference snapshots remain available. Mobile anonymous deletion is local; reconciliation uses the full migration payload's optional `notes.deleted_at` (nullable date), existing UUID/remote identity and cloud-version fields, rather than a new operation type. A deleted note remains acknowledged in migration mappings/records and sync pulls with `deleted_at`; clients exclude it from normal note lists/search. Owned cloud tombstones cannot be resurrected by stale live snapshots: unchanged records receive the tombstone, edited records conflict. Repeated deleted snapshots acknowledge the same owned identity.

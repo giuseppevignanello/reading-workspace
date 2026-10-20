@@ -85,6 +85,9 @@ class LocalContent {
   Map<String, dynamic> parseArticle(String source, String url) {
     final result = reader.parse(
       source,
+      // Real web HTML permits unquoted attributes and omitted closing tags.
+      // The default JSDOM parser requires well-formed markup and loses these pages.
+      parser: reader.ParserType.html,
       baseUri: url,
       charThreshold: 100,
       maxElemsToParse: 25000,

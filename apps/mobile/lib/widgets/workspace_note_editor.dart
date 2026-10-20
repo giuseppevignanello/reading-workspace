@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/repository.dart';
 import '../data/shared_notes.dart';
 import 'note_editor.dart';
+import 'delete_note_dialog.dart';
 import 'note_reference_button.dart';
 
 class WorkspaceNoteEditor extends StatefulWidget {
@@ -115,6 +116,20 @@ class _WorkspaceNoteEditorState extends State<WorkspaceNoteEditor> {
       appBar: AppBar(
         title: Text(draft ? 'Edit document' : 'Edit note'),
         actions: [
+          if (!draft)
+            IconButton(
+              tooltip: 'Delete note',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (!await confirmDeleteNote(context) || !mounted) return;
+                      await action(() async {
+                        await widget.repo.deleteNote(note);
+                        if (context.mounted) Navigator.pop(context);
+                      });
+                    },
+            ),
           TextButton(
             onPressed: busy
                 ? null

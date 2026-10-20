@@ -25,7 +25,7 @@ class WorkspaceMigration
     {
         $rules = match ($entity) {
             'documents' => ['title' => 'required|string|max:255', 'type' => 'required|in:web_article,pdf,epub,text', 'author' => 'nullable|string|max:255', 'publisher' => 'nullable|string|max:255', 'language' => 'nullable|string|max:35', 'content_hash' => 'nullable|string|max:64', 'metadata_json' => 'nullable|array', 'extraction_error_code' => 'nullable|string|max:255', 'passages.*.links' => 'nullable|array', 'passages.*.links.*.url' => 'required|url:http,https|max:4096', 'passages.*.links.*.text' => 'required|string|max:20000', 'original_url' => 'nullable|url:http,https|max:4096', 'canonical_url' => 'nullable|url:http,https|max:4096', 'captured_at' => 'required|date', 'extracted_text' => 'nullable|string|max:2000000', 'passages' => 'nullable|array|max:10000', 'passages.*.id' => 'required|string|max:100', 'passages.*.text' => 'required|string|max:1000000', 'passages.*.type' => 'required|in:p,h1,h2,h3,h4,li,blockquote', 'extraction_status' => 'required|in:queued,processing,ready,partial,failed,unsupported', 'reading_status' => 'required|in:unread,reading,completed', 'archived' => 'required|boolean'],
-            'notes' => ['metadata_json.note_key' => 'sometimes|uuid', 'metadata_json.references.*.note_key' => 'sometimes|uuid', 'body' => ($payload['metadata_json']['kind'] ?? null) === 'draft' ? 'present|nullable|string|max:100000' : 'required|string|max:100000', 'metadata_json' => 'nullable|array', 'title' => 'nullable|string|max:255', 'document_id' => 'nullable|uuid', 'highlight_id' => 'nullable|uuid'],
+            'notes' => ['deleted_at' => 'nullable|date', 'metadata_json.note_key' => 'sometimes|uuid', 'metadata_json.references.*.note_key' => 'sometimes|uuid', 'body' => ($payload['metadata_json']['kind'] ?? null) === 'draft' ? 'present|nullable|string|max:100000' : 'required|string|max:100000', 'metadata_json' => 'nullable|array', 'title' => 'nullable|string|max:255', 'document_id' => 'nullable|uuid', 'highlight_id' => 'nullable|uuid'],
             'highlights' => ['document_id' => 'required|uuid', 'selected_text' => 'required|string|max:20000', 'locator_json' => 'required|array', 'locator_json.passage_id' => 'required|string|max:100', 'locator_json.start' => 'required|integer|min:0', 'locator_json.end' => 'required|integer|gt:locator_json.start', 'note_text' => 'nullable|string|max:100000', 'color' => 'required|in:yellow,green,blue,pink'],
             'reading_progress' => ['document_id' => 'required|uuid', 'progress_value' => 'required|numeric|between:0,1', 'position_data_json' => 'required|array'],
             'collections','tags' => ['name' => 'required|string|max:100', 'description' => 'nullable|string|max:2000'],
@@ -67,12 +67,21 @@ class WorkspaceMigration
                 $this->validateRecord($entity, $payload);
                 $model = self::MODELS[$entity];
                 $identity = CloudIdentity::where(['user_id' => $batch->user_id, 'workspace_id' => $batch->workspace_id, 'entity' => $entity, 'local_id' => $row->local_id])->first();
-                $record = $identity ? $model::where('user_id', $batch->user_id)->find($identity->remote_id) : null;
+                $query = $entity === 'notes' ? $model::withTrashed() : $model::query();
+                $record = $identity ? (clone $query)->where('user_id', $batch->user_id)->find($identity->remote_id) : null;
                 if (! $record && isset($payload['remote_id'])) {
-                    $record = $model::where('user_id', $batch->user_id)->find($payload['remote_id']);
+                    $record = (clone $query)->where('user_id', $batch->user_id)->find($payload['remote_id']);
                     abort_unless($record, 422, 'Cloud record is unavailable to this account.');
                 }
                 abort_if($record && in_array($record->id, array_values($maps[$entity] ?? []), true), 422, 'Two local records cannot overwrite the same cloud record.');
+                // Deleted cloud notes never reappear from an older device snapshot.
+                if ($entity === 'notes' && $record?->trashed()) {
+                    abort_if(empty($payload['deleted_at']) && ($payload['local_dirty'] ?? false), 409, 'This note was deleted in the cloud. Your local snapshot is preserved.');
+                    $maps[$entity][$row->local_id] = $record->id;
+                    $records[$entity][$row->local_id] = $record;
+
+                    continue;
+                }
                 if ($record && array_key_exists('local_dirty', $payload) && $payload['local_dirty'] === false) {
                     $maps[$entity][$row->local_id] = $record->id;
                     $records[$entity][$row->local_id] = $record;
@@ -125,6 +134,12 @@ class WorkspaceMigration
                         $docId = $highlight->document_id;
                     }
                     $attributes += ['document_id' => $docId, 'highlight_id' => $highlightId, 'title' => $payload['title'] ?? null, 'body' => $payload['body'] ?? ''];
+                    if (! empty($payload['deleted_at'])) {
+                        $attributes['deleted_at'] = $payload['deleted_at'];
+                        if ($record) {
+                            SharedNotes::adoptLegacy($record);
+                        }
+                    }
                 } else {
                     $attributes += ['document_id' => $resolve('documents', $payload['document_id']), 'progress_value' => $payload['progress_value'], 'position_data_json' => $payload['position_data_json']];
                 }

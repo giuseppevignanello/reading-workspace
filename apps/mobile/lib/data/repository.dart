@@ -342,6 +342,27 @@ class WorkspaceRepository {
     return record;
   }
 
+  Future<void> deleteNote(Map<String, dynamic> note) async {
+    editable();
+    final current = await store.get('notes', note['id']);
+    if (current == null || current['version'] != note['version']) {
+      throw StateError('Note changed; reopen it before deleting.');
+    }
+    if (current['metadata_json']?['kind'] == 'draft') {
+      throw ArgumentError('Choose a note, not a writing document.');
+    }
+    final metadata = <String, dynamic>{...?current['metadata_json'] as Map?};
+    metadata['note_key'] ??= const Uuid().v4();
+    await adoptLegacyAttachments({...current, 'metadata_json': metadata});
+    // Keep the complete tombstone in snapshots until cloud acknowledgement.
+    await stage('update_note', 'notes', {
+      ...current,
+      'metadata_json': metadata,
+      'deleted_at': DateTime.now().toUtc().toIso8601String(),
+      'version': current['version'] + 1,
+    }, {});
+  }
+
   Future<void> updateNote(
     Map<String, dynamic> note,
     String body, {

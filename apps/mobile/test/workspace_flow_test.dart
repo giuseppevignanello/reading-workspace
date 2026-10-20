@@ -21,8 +21,9 @@ void main() {
   late StreamController<List<SharedMediaFile>> shares;
   var backendCalls = 0;
   final html =
-      '<html><head><title>Captured article</title></head><body><article>'
-      '${List.generate(8, (i) => '<p>Paragraph $i describes reading and preserving useful original sources in a personal research library.</p>').join()}'
+      '<!doctype html><html lang=en><head><title>Captured article</title>'
+      '<script defer src=/app.js></script></head><body><article class=story>'
+      '${List.generate(8, (i) => '<p>Paragraph $i describes reading and preserving useful original sources in a personal research library.').join()}'
       '</article></body></html>';
   setUpAll(() {
     sqfliteFfiInit();
@@ -76,6 +77,52 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );
   }
+
+  testWidgets(
+    'collection creation and focused dismissal survive route animations locally',
+    (tester) async {
+      await tester.pumpWidget(ReadingApp(repository: repo));
+      await until(
+        tester,
+        () => find.byType(NavigationBar).evaluate().isNotEmpty,
+      );
+      await tester.tap(find.text('Library'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Name'),
+        '  Research  ',
+      );
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Create'));
+      await until(
+        tester,
+        () =>
+            find.text('Research').evaluate().isNotEmpty &&
+            find.text('New collection').evaluate().isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.runAsync(() async {
+        expect((await store.all('collections')).single['name'], 'Research');
+      });
+      await tester.tap(find.text('New'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Name'),
+        'Discard me',
+      );
+      await tester.tapAt(const Offset(5, 80));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('New collection'), findsNothing);
+      await tester.runAsync(() async {
+        expect((await store.all('collections')).length, 1);
+      });
+      expect(backendCalls, 0);
+      await finish(tester);
+    },
+  );
 
   testWidgets(
     'add menu saves pasted URL, shows source and opens extracted article without backend',

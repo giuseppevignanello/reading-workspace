@@ -47,6 +47,74 @@ class SubscriptionMigrationTest extends TestCase
         return [$id, $records, $start];
     }
 
+    public function test_migrated_deleted_notes_stay_hidden_and_acknowledged_with_document_snapshots(): void
+    {
+        $this->subscriber();
+        $uuid = (string) Str::uuid();
+        $draft = (string) Str::uuid();
+        $key = (string) Str::uuid();
+        [$id, $records] = $this->batch(['notes' => [
+            $uuid => ['body' => 'Deleted thought', 'deleted_at' => now()->toISOString(), 'metadata_json' => ['note_key' => $key]],
+            $draft => ['body' => 'Authored prose', 'metadata_json' => ['kind' => 'draft', 'references' => [['note_key' => $key, 'title' => 'Source', 'note_body' => 'Historical thought']]]],
+        ]]);
+        $this->postJson('/api/v1/migrations/'.$id.'/records', ['records' => $records])->assertOk();
+        $result = $this->postJson('/api/v1/migrations/'.$id.'/complete')->assertOk();
+        $noteId = $result->json('mappings.notes.'.$uuid);
+        $this->assertNotNull($result->json('records.notes.'.$uuid.'.deleted_at'));
+        $this->assertSoftDeleted('notes', ['id' => $noteId]);
+        $this->getJson('/api/v1/notes')->assertJsonCount(1)->assertJsonPath('0.body', 'Authored prose')->assertJsonPath('0.metadata_json.references.0.note_body', 'Historical thought');
+        $this->patchJson('/api/v1/notes/'.$noteId, ['version' => 1, 'body' => 'Revived'])->assertNotFound();
+        $this->getJson('/api/v1/sync')->assertOk()->assertJsonCount(2, 'notes');
+        $this->postJson('/api/v1/migrations/'.$id.'/complete')->assertOk()->assertJsonPath('mappings.notes.'.$uuid, $noteId);
+    }
+
+    public function test_offline_deletion_checks_cloud_version_and_never_deletes_a_foreign_note(): void
+    {
+        $user = $this->subscriber();
+        $note = Note::create(['user_id' => $user->id, 'body' => 'Latest cloud thought', 'version' => 3]);
+        [$id, $records] = $this->batch(['notes' => [(string) Str::uuid() => ['body' => 'Old thought', 'remote_id' => $note->id, 'cloud_version' => 2, 'local_dirty' => true, 'deleted_at' => now()->toISOString()]]]);
+        $this->postJson('/api/v1/migrations/'.$id.'/records', ['records' => $records])->assertOk();
+        $this->postJson('/api/v1/migrations/'.$id.'/complete')->assertConflict();
+        $this->assertNotSoftDeleted('notes', ['id' => $note->id]);
+        $other = User::factory()->create();
+        $foreign = Note::create(['user_id' => $other->id, 'body' => 'Private thought']);
+        [$id, $records] = $this->batch(['notes' => [(string) Str::uuid() => ['body' => 'Private thought', 'remote_id' => $foreign->id, 'cloud_version' => 1, 'deleted_at' => now()->toISOString()]]]);
+        $this->postJson('/api/v1/migrations/'.$id.'/records', ['records' => $records])->assertOk();
+        $this->postJson('/api/v1/migrations/'.$id.'/complete')->assertUnprocessable();
+        $this->assertNotSoftDeleted('notes', ['id' => $foreign->id]);
+        $this->deleteJson('/api/v1/notes/'.$foreign->id)->assertNotFound();
+        Subscription::where('user_id', $user->id)->update(['ends_at' => now()->subSecond()]);
+        $this->deleteJson('/api/v1/notes/'.$note->id)->assertStatus(402);
+    }
+
+    public function test_acknowledged_offline_deletion_is_not_resurrected_by_stale_device_snapshots(): void
+    {
+        $user = $this->subscriber();
+        $note = Note::create(['user_id' => $user->id, 'body' => 'Cloud thought']);
+        $payload = ['body' => $note->body, 'remote_id' => $note->id, 'cloud_version' => 1, 'local_dirty' => true, 'deleted_at' => now()->toISOString()];
+        $uuid = (string) Str::uuid();
+        [$id, $records] = $this->batch(['notes' => [$uuid => $payload]]);
+        $this->postJson('/api/v1/migrations/'.$id.'/records', ['records' => $records])->assertOk();
+        $this->postJson('/api/v1/migrations/'.$id.'/complete')->assertOk();
+        $this->assertSoftDeleted('notes', ['id' => $note->id]);
+        // A fresh batch reusing the remote identity acknowledges the existing tombstone.
+        [$id, $records] = $this->batch(['notes' => [$uuid => $payload]]);
+        $this->postJson('/api/v1/migrations/'.$id.'/records', ['records' => $records])->assertOk();
+        $this->postJson('/api/v1/migrations/'.$id.'/complete')->assertOk()->assertJsonPath('mappings.notes.'.$uuid, $note->id);
+        unset($payload['deleted_at']);
+        $payload['local_dirty'] = false;
+        [$id, $records] = $this->batch(['notes' => [$uuid => $payload]]);
+        $this->postJson('/api/v1/migrations/'.$id.'/records', ['records' => $records])->assertOk();
+        $result = $this->postJson('/api/v1/migrations/'.$id.'/complete')->assertOk();
+        $this->assertNotNull($result->json('records.notes.'.$uuid.'.deleted_at'));
+        $payload['local_dirty'] = true;
+        [$id, $records] = $this->batch(['notes' => [$uuid => $payload]]);
+        $this->postJson('/api/v1/migrations/'.$id.'/records', ['records' => $records])->assertOk();
+        $this->postJson('/api/v1/migrations/'.$id.'/complete')->assertConflict();
+        $this->assertDatabaseCount('notes', 1);
+        $this->getJson('/api/v1/notes')->assertExactJson([]);
+    }
+
     public function test_account_does_not_grant_cloud_or_ai_and_export_remains_available(): void
     {
         $user = User::factory()->create();

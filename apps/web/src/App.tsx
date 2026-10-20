@@ -24,6 +24,13 @@ import "./App.css";
 import { MultiSourceAi } from "./MultiSourceAi";
 import { SubscriptionGate } from "./SubscriptionGate";
 import { renderHighlights } from "./highlights";
+function confirmNoteDeletion(note: Note) {
+  return window.confirm(
+    note.metadata_json?.kind === "draft"
+      ? "Delete this writing document? Its source notes will remain available."
+      : "Delete this note from its source, reading view and note lists? Documents that use it keep a historical copy. Unsaved changes to this note will be discarded.",
+  );
+}
 const navigation = [
   "Home",
   "All items",
@@ -721,12 +728,10 @@ export default function App() {
                     return undefined;
                   }
                 }}
-                remove={(n) =>
-                  run(async () => {
-                    await api(`notes/${n.id}`, "DELETE");
-                    await refresh();
-                  })
-                }
+                remove={async (n) => {
+                  await api(`notes/${n.id}`, "DELETE");
+                  await refresh();
+                }}
               />
             )}
             {view === "Highlights" && (
@@ -1261,7 +1266,7 @@ function Notes({
     body: string,
     title: string,
   ) => Promise<Note | undefined>;
-  remove: (n: Note) => void;
+  remove: (n: Note) => Promise<void>;
   append: (draft: Note, note: Note) => Promise<void>;
 }) {
   const [edit, setEdit] = useState<Note | null>(null),
@@ -1280,6 +1285,23 @@ function Notes({
     setNoteError("");
     try {
       beginEdit(await duplicate(n, draft, index));
+    } catch (e) {
+      setNoteError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function deleteNote(n: Note) {
+    if (saving || !confirmNoteDeletion(n)) return;
+    setSaving(true);
+    setNoteError("");
+    try {
+      await remove(n);
+      if (edit?.id === n.id) {
+        setEdit(null);
+        setBody("");
+        setTitle("");
+      }
     } catch (e) {
       setNoteError((e as Error).message);
     } finally {
@@ -1335,6 +1357,7 @@ function Notes({
         <Reference note={n} openSource={openSource} />
       )}
       <button
+        disabled={saving}
         onClick={() => {
           beginEdit(n);
         }}
@@ -1346,7 +1369,9 @@ function Notes({
           Duplicate note
         </button>
       )}
-      <button onClick={() => remove(n)}>Delete</button>
+      <button disabled={saving} onClick={() => void deleteNote(n)}>
+        {n.metadata_json?.kind === "draft" ? "Delete document" : "Delete note"}
+      </button>
       {n.document_id && <AddToDraft note={n} drafts={drafts} append={append} />}
     </div>
   );
@@ -1413,6 +1438,15 @@ function Notes({
           </button>
           <button type="button" onClick={() => setEdit(null)}>
             Close editor
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void deleteNote(edit)}
+          >
+            {edit.metadata_json?.kind === "draft"
+              ? "Delete document"
+              : "Delete note"}
           </button>
           <Reference note={edit} notes={notes} openSource={openSource} />
         </form>
@@ -1896,6 +1930,18 @@ function Reader({
       setBusy(false);
     }
   }
+  async function deleteSourceNote(n: Note) {
+    if (busy || !confirmNoteDeletion(n)) return;
+    await action(async () => {
+      await api(`notes/${n.id}`, "DELETE");
+      buffers.current.delete(`edit:${n.id}`);
+      if (editing?.id === n.id) {
+        setEditing(null);
+        setNote("");
+      }
+      await onRefresh();
+    });
+  }
   async function saveSourceNote(): Promise<Note> {
     if (!note.trim() || (!editing && !anchor))
       throw new Error("Write a note at a source passage first.");
@@ -2130,7 +2176,7 @@ function Reader({
               <button onClick={openNotes}>Add passage note</button>
             </div>
           )}
-          {d.passages?.map((p, i) => {
+          {d.passages?.map((p) => {
             const Tag =
               (
                 {
@@ -2169,15 +2215,6 @@ function Reader({
                     {l.text} ↗
                   </a>
                 ))}
-                <button
-                  className="passage-progress"
-                  aria-label={"Resume here: passage " + (i + 1)}
-                  onClick={() =>
-                    mark(p.id, (i + 1) / (d.passages?.length || 1))
-                  }
-                >
-                  Bookmark this position
-                </button>
               </section>
             );
           })}
@@ -2367,6 +2404,15 @@ function Reader({
                   await onRefresh();
                 }}
               />
+              {editing && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void deleteSourceNote(editing)}
+                >
+                  Delete note
+                </button>
+              )}
               <h4>All source notes</h4>
               {notes.map((n) => (
                 <div className="context-note" key={n.id}>
@@ -2387,18 +2433,10 @@ function Reader({
                     Go to passage
                   </button>
                   <button
-                    onClick={() =>
-                      action(async () => {
-                        await api(`notes/${n.id}`, "DELETE");
-                        if (editing?.id === n.id) {
-                          setEditing(null);
-                          setNote("");
-                        }
-                        await onRefresh();
-                      })
-                    }
+                    disabled={busy}
+                    onClick={() => void deleteSourceNote(n)}
                   >
-                    Delete
+                    Delete note
                   </button>
                 </div>
               ))}

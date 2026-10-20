@@ -149,6 +149,10 @@ function workspaceFixture(
       notes = notes.map((n) => (n.id === id ? saved : n));
       return new Response(JSON.stringify(saved));
     }
+    if (path.match(/notes\/\d+$/) && method === "DELETE") {
+      notes = notes.filter((n) => !path.endsWith("/" + n.id));
+      return new Response(null, { status: 204 });
+    }
     if (path.match(/notes\/\d+$/) && method === "PATCH") {
       const payload = JSON.parse(init?.body as string);
       const current = notes.find((n) => path.endsWith("/" + n.id))!;
@@ -180,6 +184,151 @@ function selectPassage(element: Element) {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe("Reading workspace", () => {
+  it("confirms note deletion in the document editor and retains historical attachments", async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal("confirm", confirm);
+    const fetchMock = workspaceFixture(
+      [],
+      [
+        {
+          id: 9,
+          document_id: 7,
+          body: "Delete this thought",
+          version: 1,
+          metadata_json: { note_key: "shared" },
+        },
+        {
+          id: 10,
+          body: "Authored prose",
+          title: "My writing",
+          version: 1,
+          metadata_json: {
+            kind: "draft",
+            references: [
+              {
+                title: "Source",
+                note_key: "shared",
+                note_body: "Saved historical thought",
+              },
+            ],
+          },
+        },
+      ],
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Documents/ }));
+    await screen.findAllByText("Delete this thought");
+    const card = screen
+      .getByRole("heading", { name: "Passage note" })
+      .closest(".note-card")!;
+    fireEvent.click(
+      within(card as HTMLElement).getByRole("button", { name: "Edit" }),
+    );
+    const form = screen
+      .getByRole("textbox", { name: "Note text" })
+      .closest("form")!;
+    fillRich(
+      within(form).getByRole("textbox", { name: "Note text" }),
+      "Unsaved buffer",
+    );
+    fireEvent.click(within(form).getByRole("button", { name: "Delete note" }));
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining("historical copy"),
+    );
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE"),
+    ).toBe(false);
+    expect(
+      screen.getByRole("textbox", { name: "Note text" }),
+    ).toHaveTextContent("Unsaved buffer");
+    confirm.mockReturnValue(true);
+    fireEvent.click(within(form).getByRole("button", { name: "Delete note" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("textbox", { name: "Note text" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Delete this thought")).not.toBeInTheDocument();
+    expect(screen.getByText("Saved historical thought")).toBeInTheDocument();
+    expect(screen.getByText("Authored prose")).toBeInTheDocument();
+    expect(screen.getByText(/Historical copy/)).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE"),
+    ).toHaveLength(1);
+  });
+
+  it("keeps the reader note and unsaved buffer when deletion fails, and resets after retry", async () => {
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    const baseFetch = workspaceFixture(
+      [],
+      [
+        {
+          id: 9,
+          document_id: 7,
+          body: "My source thought",
+          version: 1,
+          metadata_json: {
+            source_reference: {
+              title: "Source",
+              locator_json: { passage_id: "p0", start: 3, end: 7 },
+            },
+          },
+        },
+      ],
+    );
+    let fail = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (
+          fail &&
+          String(url).endsWith("/notes/9") &&
+          init?.method === "DELETE"
+        ) {
+          fail = false;
+          return new Response(
+            JSON.stringify({ message: "Deletion unavailable" }),
+            { status: 503 },
+          );
+        }
+        return baseFetch(url, init);
+      }),
+    );
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research source/ }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Notes here (1) or add note" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Edit note: My source thought",
+      }),
+    );
+    fillRich(
+      screen.getByRole("textbox", { name: "Source note" }),
+      "Retain unsaved text",
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete note" })[0]);
+    await screen.findAllByText("Deletion unavailable");
+    expect(
+      screen.getByRole("textbox", { name: "Source note" }),
+    ).toHaveTextContent("Retain unsaved text");
+    expect(
+      screen.getByRole("button", { name: "Edit note: My source thought" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete note" })[0]);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Edit note: My source thought" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.getByRole("textbox", { name: "Source note" }),
+    ).not.toHaveTextContent("Retain unsaved text");
+  });
+
   it("shows note-only documents and reveals original text only through See reference", async () => {
     const original =
       "A private original passage that must not be copied into documents";
@@ -1197,6 +1346,11 @@ describe("device preferences and automatic resume", () => {
     window.localStorage.setItem("reading.active:1", "7");
     render(<App />);
     await screen.findByText("Current passage");
+    expect(
+      screen.queryByRole("button", {
+        name: /Resume here|Bookmark this position/i,
+      }),
+    ).not.toBeInTheDocument();
     await waitFor(() =>
       expect(calls.mock.calls.some(([url]) => url.endsWith("/progress"))).toBe(
         true,

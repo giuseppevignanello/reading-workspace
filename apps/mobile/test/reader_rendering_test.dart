@@ -289,6 +289,7 @@ void main() {
       );
       await tester.pumpWidget(reader(1));
       await tester.pumpAndSettle();
+      expect(find.text('Resume here'), findsNothing);
       expect(find.byType(ScrollablePositionedList), findsOneWidget);
       await tester.tap(find.byTooltip('Switch to page turning'));
       await tester.pumpAndSettle();

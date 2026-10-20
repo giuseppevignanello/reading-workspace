@@ -74,7 +74,7 @@ class LocalStore {
       where: 'record_key=?',
       whereArgs: ['$entity:$id'],
     );
-    if (value['deleted_at'] != null) {
+    if (value['deleted_at'] != null && entity != 'notes') {
       await tx.delete(
         'records',
         where: 'entity=? AND id=?',
@@ -90,7 +90,9 @@ class LocalStore {
       'id': id,
       'payload': jsonEncode(value),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
-    if (entity == 'highlights' && value['metadata_json']?['removed'] == true) {
+    if (value['deleted_at'] != null ||
+        (entity == 'highlights' &&
+            value['metadata_json']?['removed'] == true)) {
       return;
     }
     await tx.insert('search_index', {
@@ -127,6 +129,7 @@ class LocalStore {
             (row) =>
                 jsonDecode(row['payload'] as String) as Map<String, dynamic>,
           )
+          .where((value) => value['deleted_at'] == null)
           .toList();
   Future<Map<String, dynamic>?> get(String entity, int id) async {
     final rows = await db.query(
@@ -134,7 +137,10 @@ class LocalStore {
       where: 'entity=? AND id=?',
       whereArgs: [entity, id],
     );
-    return rows.isEmpty ? null : jsonDecode(rows.first['payload'] as String);
+    if (rows.isEmpty) return null;
+    final value =
+        jsonDecode(rows.first['payload'] as String) as Map<String, dynamic>;
+    return value['deleted_at'] == null ? value : null;
   }
 
   Future<void> remove(String entity, int id) async {

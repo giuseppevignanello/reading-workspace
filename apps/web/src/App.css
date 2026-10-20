@@ -707,15 +707,6 @@ h2 > .subtle {
 .pdf-passage [data-passage] {
   white-space: pre-wrap;
 }
-.passage-progress {
-  display: block;
-  margin-top: 6px;
-}
-@media (hover: none) {
-  .passage-progress {
-    opacity: 1;
-  }
-}
 .source-line {
   display: flex;
   gap: 20px;
@@ -727,17 +718,6 @@ h2 > .subtle {
 .passage {
   scroll-margin-top: 30px;
   position: relative;
-}
-.passage-progress {
-  font-family: "DM Sans", sans-serif;
-  font-size: 10px;
-  padding: 3px 5px;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.passage:hover .passage-progress,
-.passage-progress:focus {
-  opacity: 1;
 }
 .source-link {
   font:

@@ -121,6 +121,28 @@ class ReaderText {
     return ReaderText._(source, output.toString(), starts, ends);
   }
 
+  /// Project original code-point bounds onto visible UTF-16 text. Hidden-only
+  /// ranges have no projection; source data and persisted bounds stay untouched.
+  SourceTextRange? displayRange(int start, int end) {
+    if (start < 0 || end <= start || end > source.runes.length) return null;
+    int lowerBound(List<int> values, bool Function(int) before) {
+      var lo = 0, hi = values.length;
+      while (lo < hi) {
+        final mid = (lo + hi) ~/ 2;
+        if (before(values[mid])) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      return lo;
+    }
+
+    final from = lowerBound(_ends, (v) => v <= start);
+    final to = lowerBound(_starts, (v) => v < end);
+    return to > from ? (start: from, end: to) : null;
+  }
+
   /// Translate a nonempty UTF-16 display selection into exact source text.
   ({int start, int end, String quote})? selection(int start, int end) {
     if (start < 0 || end <= start || end > text.length) return null;

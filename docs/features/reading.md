@@ -153,3 +153,17 @@ API/schema contracts, source bytes/text/hashes, passages, Unicode annotation off
 Validation includes real SQLite close/reopen and acknowledged-ID-mapping assertions, active-marker deletion/invalid-identity checks, both reader modes' existing checkpoint tests, serialized preference failure/retry tests, workspace startup/navigation/theme tests and browser regressions for global appearance, off-page restoration, deleted targets, subscription/account isolation and corrupt checkpoints. Native cold termination and OS share delivery still require Android/iOS device acceptance. Positions remain approximate after font/layout/mode changes; a sudden termination may lose the last unsaved interval. Original PDF viewport/page restoration and restoring unsaved editor buffers are outside this change.
 
 Verification for this update: Flutter analysis reported no issues and all 105 mobile tests passed. All 47 web tests, production build and lint passed. The existing backend WorkspaceTest/SubscriptionMigrationTest suites passed 46 tests with 264 assertions. `git diff --check` passed. The web build retains its existing non-blocking large-bundle advisory; no native-device or live-website acceptance is implied.
+
+## Remove per-passage resume actions — 2026-10-19
+
+The mobile reader no longer inserts **Resume here** below each passage. Web also removes the corresponding **Bookmark this position** button (previously labelled Resume here for accessibility). Automatic device position saving/restoration, position navigation, note checkpoints and **Mark complete** remain available. This supersedes the earlier per-passage explicit resume-action descriptions above.
+
+No API/schema or stored-data changes: existing synchronized bookmarks/progress, device checkpoints, passage text/IDs, originals and annotation locators are preserved. Removal itself issues no progress or backend writes; Mark complete retains the existing synchronized-progress contract. Mobile and browser automatic-resume regressions check that the per-passage buttons are absent while position saving/restoration still works without synchronized progress writes. Native-device acceptance remains outstanding.
+
+Verification: all 110 mobile tests, Flutter analysis, all 47 web tests, web production build/lint and `git diff --check` passed. The web build retains its existing large-bundle advisory.
+
+## Visible mobile annotations — 2026-10-19
+
+Extracted text now displays saved highlight and source-note ranges in yellow, with tappable note symbols in a 32 dp gutter in vertical and page-turning modes. Native selection actions retain Copy and add Highlight/Remove highlight and Add note in both modes. Nearby symbols group into a note menu. The existing source-note drawer, notebook and attachment flows remain authoritative; see [selection annotations](annotations.md#mobile-selection-notes-and-visible-range-marks--2026-10-19).
+
+Rendering projects existing raw code-point locators through `ReaderText` without altering source text, hashes, originals, APIs or stored notes. Pagination and search line measurement reserve the gutter width. Hidden-only/invalid ranges are not painted; underlying notes are retained. Page-mode drag gestures remain reserved for page turns, with explicit note menu/marker taps enabled. Native-device acceptance and selection across pages/passages remain outside automated verification.

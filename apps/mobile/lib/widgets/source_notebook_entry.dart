@@ -6,12 +6,14 @@ import 'note_editor.dart';
 class SourceNotebookEntry extends StatelessWidget {
   final Map<String, dynamic> note;
   final VoidCallback onOpen, onEdit, onAdd;
+  final VoidCallback? onDelete;
   const SourceNotebookEntry({
     super.key,
     required this.note,
     required this.onOpen,
     required this.onEdit,
     required this.onAdd,
+    this.onDelete,
   });
   @override
   Widget build(BuildContext context) => ListTile(
@@ -25,6 +27,12 @@ class SourceNotebookEntry extends StatelessWidget {
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (onDelete != null)
+          IconButton(
+            tooltip: 'Delete note',
+            onPressed: onDelete,
+            icon: const Icon(Icons.delete_outline),
+          ),
         IconButton(
           tooltip: 'Edit note',
           onPressed: onEdit,
