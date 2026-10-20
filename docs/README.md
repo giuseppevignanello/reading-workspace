@@ -23,6 +23,7 @@ This directory is the durable reference for users and future implementation work
 - [Authentication and accounts](features/authentication.md)
 - [Capture and extraction](features/capture.md)
 - [Readers and progress](features/reading.md)
+- [Local mobile audio and dictation](features/audio.md)
 - [Notes and highlights](features/annotations.md)
 - [Collections, tags, and search](features/organization-search.md)
 - [Offline synchronization and sharing](features/offline-sync.md)
@@ -47,5 +48,6 @@ This directory is the durable reference for users and future implementation work
 - [Application appearance and active reading sessions](decisions/014-application-preferences-and-session.md)
 - [Mobile selection annotations](decisions/015-mobile-selection-annotations.md)
 - [Note deletion and durable tombstones](decisions/016-note-deletion-tombstones.md)
+- [Local native listening and transcript-only dictation](decisions/017-local-native-audio.md)
 
 Do not turn a source implementation into a completion claim without the documented acceptance evidence. Credentialed providers, signed native releases, and deployment encryption are configuration and operational work, not automatically guaranteed by source code.

@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Dictate editable notes on this device. Recordings are not saved.";
+"NSSpeechRecognitionUsageDescription" = "Convert speech into note text using on-device recognition only.";

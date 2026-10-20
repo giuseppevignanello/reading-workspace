@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../audio/native_speech.dart';
+
 import 'package:sqflite/sqflite.dart';
 
 import 'store.dart';
@@ -42,6 +44,7 @@ class WorkspaceRepository {
   }
 
   Future<void> localOnly() async {
+    await NativeSpeech.stopAll();
     mode = WorkspaceMode.local;
     api.backendEnabled = false;
     await store.setMeta('mode', 'local');
@@ -58,6 +61,7 @@ class WorkspaceRepository {
 
   bool _upgrading = false;
   Future<void> upgrade(int userId, Map<String, dynamic> access) async {
+    await NativeSpeech.stopAll();
     if (_upgrading) throw StateError('Upgrade is already in progress.');
     _upgrading = true;
     try {

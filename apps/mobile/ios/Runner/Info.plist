@@ -2,9 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+<key>NSMicrophoneUsageDescription</key><string>Dictate editable notes on this device. Recordings are not saved.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Convert speech into note text using on-device recognition only.</string>
 <key>AppGroupId</key><string>group.com.readingworkspace.mobile</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>ShareMedia-$(PRODUCT_BUNDLE_IDENTIFIER)</string></array></dict></array>
-	<key>UIBackgroundModes</key><array><string>fetch</string></array>
+	<key>UIBackgroundModes</key><array><string>fetch</string><string>audio</string></array>
 <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>com.readingworkspace.mobile.sync</string></array>
 <key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>

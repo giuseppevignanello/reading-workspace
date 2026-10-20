@@ -184,6 +184,40 @@ function selectPassage(element: Element) {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe("Reading workspace", () => {
+  it("home prioritizes reading and links to search, library and documents", async () => {
+    workspaceFixture(
+      [],
+      [{ id: 12, title: "An idea", body: "A saved reflection", version: 1 }],
+      { reading_status: "reading" },
+    );
+    render(<App />);
+    await screen.findByRole("heading", { name: "Your reading space" });
+    const resume = await screen.findByRole("region", {
+      name: "Continue reading",
+    });
+    expect(
+      within(resume).getByRole("button", { name: /Research source/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Read. Reflect. Connect."),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "View documents →" }));
+    expect(
+      await screen.findByRole("heading", { name: "Documents" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Home$/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "View library →" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "All items" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Home$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "⌕ Search" }));
+    expect(
+      await screen.findByRole("textbox", { name: "Search saved sources" }),
+    ).toBeInTheDocument();
+  });
   it("confirms note deletion in the document editor and retains historical attachments", async () => {
     const confirm = vi.fn().mockReturnValue(false);
     vi.stubGlobal("confirm", confirm);
@@ -1117,7 +1151,7 @@ describe("Reading workspace", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
-    await screen.findByRole("heading", { name: "Welcome back, Reader." });
+    await screen.findByRole("heading", { name: "Your reading space" });
     fireEvent.click(screen.getByRole("button", { name: "＋ Save a link" }));
     fireEvent.change(screen.getByLabelText("Article URL"), {
       target: { value: "https://example.com/article" },
@@ -1257,7 +1291,7 @@ describe("Reading workspace", () => {
       target: { value: "password" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await screen.findByRole("heading", { name: "Welcome back, Reader." });
+    await screen.findByRole("heading", { name: "Your reading space" });
     expect(
       screen.queryByText("Private source content A"),
     ).not.toBeInTheDocument();
@@ -1391,7 +1425,7 @@ describe("device preferences and automatic resume", () => {
     );
     window.localStorage.setItem("reading.active:1", "7");
     render(<App />);
-    await screen.findByText("Welcome back, Reader.");
+    await screen.findByText("Your reading space");
     await waitFor(() =>
       expect(window.localStorage.getItem("reading.active:1")).toBeNull(),
     );

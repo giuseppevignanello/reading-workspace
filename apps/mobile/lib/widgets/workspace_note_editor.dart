@@ -176,6 +176,7 @@ class _WorkspaceNoteEditorState extends State<WorkspaceNoteEditor> {
               Expanded(
                 child: NoteTextEditor(
                   controller: text,
+                  beforeDictation: () async => widget.repo.editable(),
                   label: draft ? 'Document text' : 'Note text',
                   expands: true,
                   enabled: !busy,

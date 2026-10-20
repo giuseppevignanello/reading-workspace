@@ -193,6 +193,8 @@ void main() {
       );
       await tester.tap(find.byType(FloatingActionButton));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Text note'));
+      await tester.pumpAndSettle();
       final editor = tester
           .widget<q.QuillEditor>(find.byType(q.QuillEditor))
           .controller;
@@ -326,6 +328,8 @@ void main() {
         SelectionChangedCause.longPress,
       );
       await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Text note'));
       await tester.pumpAndSettle();
       final editor = tester
           .widget<q.QuillEditor>(find.byType(q.QuillEditor))
@@ -737,6 +741,8 @@ void main() {
       );
       await tester.tap(find.byType(FloatingActionButton));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Text note'));
+      await tester.pumpAndSettle();
       final rich = tester
           .widget<q.QuillEditor>(find.byType(q.QuillEditor))
           .controller;
@@ -985,6 +991,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byType(FloatingActionButton));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Text note'));
+      await tester.pumpAndSettle();
       var rich = tester
           .widget<q.QuillEditor>(find.byType(q.QuillEditor))
           .controller;
@@ -998,6 +1006,8 @@ void main() {
       await tester.tap(find.byTooltip('Close editor'));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Text note'));
       await tester.pumpAndSettle();
       rich = tester
           .widget<q.QuillEditor>(find.byType(q.QuillEditor))
@@ -1055,6 +1065,8 @@ void main() {
       await tester.tap(find.text('● 1'));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Text note'));
       await tester.pumpAndSettle();
       expect(
         find.descendant(

@@ -77,3 +77,45 @@ Verified: Flutter analyzer with no issues; 105 mobile tests; 47 web tests plus p
 New mobile tests cover real SQLite and mocked source HTTP from pasted URL/initial share/live share through visible source and opened reader, immediate durable confirmation during delayed extraction, organization retention on failure/retry, redirect/media-type handling, duplicate share reuse, serialized pending acknowledgements, original URL punctuation, interrupted extraction recovery, timestamp ordering, active reader startup/share precedence and global theme navigation. Preference tests verify persistence, invalid defaults, rapid writes and failed-write recovery. SQLite reopen and full migration mapping tests assert stable active-document identity without changing originals, progress or source text. The extraction/migration race regression verifies that a snapshot contains completed local extraction and no automatic sync starts while upgrade is waiting.
 
 Web tests cover startup/global theme persistence, off-page active-document loading, StrictMode restoration, passage fraction flush without synchronized progress writes, deleted targets, corrupt checkpoints, storage write failure and subscription/account isolation. Real Android/iOS share-sheet delivery and termination behavior, native PDF viewing and live site-specific restrictions remain device/integration acceptance work.
+
+## Local mobile audio baseline — 2026-10-20
+
+Implemented native offline TTS and strict local dictation through app-owned platform channels, without new package/model/backend/billing changes. See [audio](features/audio.md) and [ADR 017](decisions/017-local-native-audio.md). Validation: full mobile suite **138 tests passed**; Android offline debug APK build passed; Swift syntax parsing and iOS project/plist/EN/ES/IT permission-resource validation passed. Dart analysis passed with no issues. A final focused speech/editor rerun (30 tests) also passed after dialog cancellation safeguards. The Android build uses the existing Android Studio JBR because the shell default Java 8 cannot run Gradle 9.3.1. Existing Gradle/plugin deprecation warnings remain; dependencies were not changed to address them.
+
+New unit/widget tests cover immutable reflowed source projection, Unicode sentence bounds, stale callback isolation, no progress from queued text, failed position writes, unsupported recognizers, revised partial transcripts and microphone cancellation on background. Real SQLite/Quill tests verify explicit transcript confirmation and note save, exact quotations/canonical note identity, migration capture denial, narrow-screen player, separate visual/audio metadata and source-hash-validated resume. Backend transport is forbidden in these fixtures.
+
+Reproduction (existing dependencies/toolchain):
+
+```sh
+cd apps/mobile
+flutter test --no-pub
+dart analyze lib test/local_speech_test.dart test/local_speech_integration_test.dart
+cd android
+env JAVA_HOME='/Applications/Android Studio.app/Contents/jbr/Contents/Home' ./gradlew :app:assembleDebug --offline
+```
+
+A build or mocked bridge does not verify OS engine privacy, installed language packs, background/lock/headset behavior, permission sheets, WER/latency/thermal performance or store acceptance. Samsung model/OS/device access remains pending. This host has only active Xcode CommandLineTools: iOS source syntax/resources were checked, **no iOS compilation or device acceptance**. Local neural evaluation remains gated on hardware/licensing/measurements; cloud audio is deferred. Follow the [audit protocol](plans/phase-2-audio-audit.md) and audio device checklist before release. No model/provider/billing calls or production migrations were used.
+
+## Speech language fixes, direct spoken notes and background playback — 2026-10-20
+
+Full Flutter regression suite: **151 tests passed**. The native JVM locale helper passed **16 assertions**, including English/Italian/Spanish ISO-3 and underscore variants, exact/generic recognizer assets and rejection of unrelated languages. Android `:app:assembleDebug --offline` passed with the existing JBR/Gradle cache; no dependencies were added. iOS Swift syntax parse passed; no iOS typechecked build or phone acceptance is claimed. Final static analysis and whitespace checks accompany this update.
+
+New tests verify persisted installation-wide dictation locale (including restart, write/read failures and stale reads), actual chosen voice locale, clear missing-asset errors, two-action Text note/Speak note FAB, selected exact quotation, no editable transcript/language picker before direct voice save, later edits retaining canonical identity/source provenance, failed-save retry and no stop on reader background/screen-lock lifecycle events. Existing note/drawer/selection tests now choose Text note after opening the action menu. Real SQLite tests forbid backend transport. Native platform calls remain test doubles in Flutter, so physical speech/permissions, power behavior and actual media buttons remain device acceptance work.
+
+Native normalization check, without a test library installation:
+
+```sh
+'/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/javac' -d /tmp/reading-speech-locale-tests apps/mobile/android/app/src/main/java/com/readingworkspace/mobile/SpeechLocales.java apps/mobile/android/speech-tests/SpeechLocalesTest.java
+'/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java' -cp /tmp/reading-speech-locale-tests SpeechLocalesTest
+```
+
+`adb devices -l` returned no attached devices during this update. Install the updated debug APK over the existing app, then verify EN/ES/IT installed assets, Settings → Dictation language, direct selected-text speech-note save, later note editing, headphone controls and audible 30-minute screen-off/background playback on the Samsung. Run the equivalent iPhone matrix with Xcode before claiming platform acceptance. All cloud audio/model/provider/billing work remains deferred.
+
+## Immediate voice-note capture and language follow-up — 2026-10-20
+
+- Full mobile regression: `flutter test --no-pub` — **157 passed**. New coverage starts inline dictation once for global en-US/en-GB/it-IT/es-ES, checks no initial modal, Finish/final-result timeout with partial text, cancellation, stale final isolation, unavailable-service diagnostics, editable Accept, failed-save retry and exact selected source anchors. Local SQLite/HTTP-denial integration continues to verify canonical note persistence only on acceptance and no backend traffic.
+- Native locale helper: bundled JDK compile and `SpeechLocalesTest` — **16 assertions passed** against production normalization/TTS matching. Obsolete recognition-inventory matching was removed because recognition now starts directly through the dedicated local service. This JVM check does not exercise Android services or multiple installed engines.
+- Android `:app:assembleDebug --offline` — **passed** with existing cached dependencies/JBR; rebuilt APK includes multi-engine offline TTS inventory, selected-engine playback, removal of the STT support-inventory gate and local-only device/OS diagnostics after capture failures.
+- Dart analysis of `lib` and changed speech tests — clean after correcting a test-style finding. `git diff --check` passed. No dependency/model/billing changes.
+- One intermediate regression run caught missing rendering of the local diagnostic line; corrected and the full 157-test suite passed afterward.
+- No physical Android device connected. User reports Italian voices installed under both Samsung and Google, possible Galaxy A20 (uncertain model/Android version), and the old missing-offline-pack dictation error. The final build distinguishes recognition packs from TTS voices and shows device/OS locally on failure. Italian listening, dictation availability/quality and physical background playback remain hardware acceptance gates. API <31 or devices without a dedicated local recognition service remain unsupported for dictation; no generic/server fallback was added. No new iOS native code was changed in this follow-up; prior syntax validation remains distinct from an iOS build/device acceptance.

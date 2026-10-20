@@ -14,6 +14,14 @@ import 'package:sqflite/sqflite.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'data/api.dart';
+import 'audio/native_speech.dart';
+import 'audio/dictation_dialog.dart';
+import 'audio/voice_note.dart';
+import 'audio/speech_player.dart';
+import 'audio/speech_text.dart';
+import 'audio/speech_copy.dart';
+import 'audio/dictation_language.dart';
+import 'audio/dictation_language_setting.dart';
 import 'data/app_appearance.dart';
 import 'data/share_inbox.dart';
 import 'data/store.dart';
@@ -24,9 +32,9 @@ import 'data/reading_checkpoint.dart';
 import 'data/reading_preferences.dart';
 import 'widgets/reading_preferences_panel.dart';
 import 'widgets/capture_dialog.dart';
+import 'widgets/workspace_home.dart';
 import 'widgets/create_collection_dialog.dart';
 import 'widgets/repeated_page_margins.dart';
-import 'multi_source_ai.dart';
 import 'widgets/note_editor.dart';
 import 'widgets/reader_text.dart';
 import 'widgets/reader_annotations.dart';
@@ -95,9 +103,11 @@ Future<void> chooseDraft(
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  NativeSpeech.enableSessionCleanup();
   await Workmanager().initialize(backgroundSync);
   try {
     await appAppearance.load();
+    await dictationLanguage.load();
   } catch (_) {
     /* Keep the safe default. */
   }
@@ -344,6 +354,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     Map<String, dynamic> identity, {
     bool persist = true,
   }) async {
+    await NativeSpeech.stopAll();
     user = identity;
     if (persist) await secure.write(key: 'user', value: jsonEncode(identity));
     if (identity['entitlement']?['active'] != true) {
@@ -520,6 +531,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   }
 
   Future<void> logout() async {
+    await NativeSpeech.stopAll();
     try {
       if (api.backendEnabled) await api.call('auth/logout', method: 'POST');
     } catch (_) {}
@@ -648,7 +660,10 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                     overflow: TextOverflow.ellipsis,
                   ),
                   subtitle: Text(
-                    '${d['extraction_status']} · ${d['reading_status']}',
+                    (d['extraction_status'] == 'ready'
+                            ? '${d['reading_status']}'
+                            : '${d['extraction_status']}')
+                        .replaceAll('_', ' '),
                   ),
                   onTap: () => openDoc(d),
                   trailing: PopupMenuButton<String>(
@@ -675,7 +690,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     if (loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    final labels = ['Home', 'Documents', 'Search', 'AI', 'Library'];
+    final labels = ['Home', 'Documents', 'Search', 'Collections', 'Library'];
     return PopScope(
       canPop: !addExpanded,
       onPopInvokedWithResult: (didPop, result) {
@@ -708,7 +723,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
         body: RefreshIndicator(
           onRefresh: sync,
           child: ListView(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
+            physics: const AlwaysScrollableScrollPhysics(),
             children: [
               if (busy) const LinearProgressIndicator(),
               if (error != null)
@@ -719,39 +735,22 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                     child: Text('$error\nSaved edits remain in your outbox.'),
                   ),
                 ),
-              if (tab == 0) ...[
-                Text(
-                  'Welcome back, ${user?['name'] ?? 'reader'}.',
-                  style: Theme.of(context).textTheme.headlineMedium,
+              if (tab == 0)
+                WorkspaceHome(
+                  documents: docs,
+                  notes: notes,
+                  documentList: documentList,
+                  onOpen: openDoc,
+                  onNote: noteEditor,
+                  onLibrary: () => setState(() {
+                    filter = 'all';
+                    tab = 4;
+                  }),
+                  onDocuments: () => setState(() => tab = 1),
+                  onAddLink: addLink,
+                  onImport: importFile,
+                  busy: busy,
                 ),
-                const SizedBox(height: 20),
-                Text(
-                  'Continue reading',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                documentList(
-                  docs.where((d) => d['reading_status'] == 'reading').toList(),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Recently saved',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                documentList(docs.take(8).toList()),
-                const SizedBox(height: 20),
-                Text(
-                  'Recent notes',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                ...notes
-                    .take(3)
-                    .map(
-                      (n) => ListTile(
-                        title: NoteBody(n['body']),
-                        onTap: () => noteEditor(n),
-                      ),
-                    ),
-              ],
               if (tab == 1) ...[
                 FilledButton(
                   onPressed: () => act(() async {
@@ -854,15 +853,6 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                   ),
                 ),
               ],
-              if (tab == 3 && !repo!.cloudActive) ...[
-                const Text('AI and cloud sync require an active subscription.'),
-                FilledButton(
-                  onPressed: () => act(upgrade),
-                  child: const Text('Upgrade or resume subscription'),
-                ),
-              ],
-              if (tab == 3 && repo!.cloudActive)
-                MultiSourceAi(repo: repo!, documents: docs, onOpen: openDoc),
               if (tab == 4) ...[
                 Text(
                   'All saved sources',
@@ -883,6 +873,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                       .toList(),
                 ),
                 const Divider(),
+              ],
+              if (tab == 3 || tab == 4) ...[
                 Row(
                   children: [
                     Text(
@@ -974,8 +966,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
             ),
             NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
             NavigationDestination(
-              icon: Icon(Icons.auto_awesome_outlined),
-              label: 'AI',
+              icon: Icon(Icons.folder_outlined),
+              label: 'Collections',
             ),
             NavigationDestination(
               icon: Icon(Icons.library_books_outlined),
@@ -988,6 +980,12 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   }
 
   Future<void> settings() async {
+    try {
+      await dictationLanguage.load();
+    } catch (_) {
+      /* Use the current local language. */
+    }
+    if (!mounted) return;
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -1017,6 +1015,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                     },
                   ),
                 ),
+                DictationLanguageSetting(preferences: dictationLanguage),
                 ReadingPreferencesPanel(store: repo!.store),
                 const Divider(height: 32),
                 Text(
@@ -1404,7 +1403,13 @@ class _OutboxState extends State<Outbox> {
 class SourceReader extends StatefulWidget {
   final Map<String, dynamic> document;
   final WorkspaceRepository repo;
-  const SourceReader({super.key, required this.document, required this.repo});
+  final SpeechTransport? speechTransport;
+  const SourceReader({
+    super.key,
+    required this.document,
+    required this.repo,
+    this.speechTransport,
+  });
   @override
   State<SourceReader> createState() => _SourceReaderState();
 }
@@ -1419,6 +1424,12 @@ class _SourceReaderState extends State<SourceReader>
   final viewportKey = GlobalKey();
   late final ReadingCheckpoint checkpoint;
   bool positionReady = false;
+  bool listening = false;
+  bool noteActionsExpanded = false, capturingVoiceNote = false;
+  Widget? voiceCapture;
+  String? listeningPassage;
+  int? listeningOffset;
+  SpeechChunk? spokenChunk;
   bool pageMode = false;
   double readingFraction = 0;
   final pagedKey = GlobalKey<PagedReaderState>();
@@ -1689,7 +1700,139 @@ class _SourceReaderState extends State<SourceReader>
         .toList();
   }
 
+  Future<void> speakNote({String? quote, Map<String, dynamic>? locator}) async {
+    if (capturingVoiceNote) return;
+    setState(() {
+      noteActionsExpanded = false;
+      capturingVoiceNote = true;
+    });
+    try {
+      final repository = widget.repo;
+      repository.editable();
+      final documentId = doc['id'] as int;
+      final sourceHash = doc['content_hash'];
+      final pageRange = pageMode
+          ? pagedKey.currentState?.visibleSelection
+          : null;
+      final passage =
+          passages.where((p) => p['id'] == activePassage).firstOrNull ??
+          passages.firstOrNull;
+      final exactQuote =
+          quote ??
+          selectedQuote ??
+          pageRange?.quote ??
+          (passage == null
+              ? null
+              : String.fromCharCodes(
+                  (passage['text'] as String).runes.take(20000),
+                ));
+      final exactLocator = Map<String, dynamic>.from(
+        locator ??
+            selectedLocator ??
+            (pageRange != null
+                ? {
+                    'passage_id': pageRange.passageId,
+                    'start': pageRange.start,
+                    'end': pageRange.end,
+                  }
+                : {
+                    'passage_id': passage?['id'],
+                    'start': 0,
+                    'end': exactQuote?.runes.length ?? 0,
+                  }),
+      );
+      if (exactQuote == null ||
+          exactQuote.isEmpty ||
+          exactLocator['passage_id'] == null) {
+        return;
+      }
+      Map<String, dynamic>? saved;
+      if (!mounted) return;
+      final capture = Completer<String?>();
+      setState(() {
+        voiceCapture = DictationDialog(
+          key: UniqueKey(),
+          transport: widget.speechTransport ?? NativeSpeech.instance,
+          inlineCapture: true,
+          onCaptured: (text) {
+            if (!capture.isCompleted) capture.complete(text);
+          },
+        );
+      });
+      final captured = await capture.future;
+      if (!mounted) return;
+      setState(() {
+        voiceCapture = null;
+      });
+      if (captured == null || captured.isEmpty) return;
+      final result = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => DictationDialog(
+          transport: widget.speechTransport ?? NativeSpeech.instance,
+          speechOnly: true,
+          reviewOnly: true,
+          initialText: captured,
+          onSave: (transcript) async {
+            if (saved != null) return;
+            repository.editable();
+            final current = await repository.store.get('documents', documentId);
+            if (!mounted ||
+                !identical(widget.repo, repository) ||
+                current == null ||
+                current['content_hash'] != sourceHash) {
+              throw StateError(
+                'Source or workspace changed; transcription is retained.',
+              );
+            }
+            saved = await repository.createNote(
+              voiceNoteBody(transcript),
+              documentId: documentId,
+              sourceReference: {
+                'title': doc['title'],
+                'original_url': doc['original_url'],
+                'content_hash': sourceHash,
+                'quoted_text': exactQuote,
+                'locator_json': exactLocator,
+              },
+            );
+          },
+        ),
+      );
+      if (!mounted || result == null || saved == null) return;
+      try {
+        await load();
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            error = SpeechCopy().text('saved_note');
+          });
+        }
+      }
+      unawaited(repository.sync());
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(SpeechCopy().text('saved_note'))),
+        );
+      }
+    } catch (failure) {
+      if (mounted) {
+        setState(() {
+          error = '${SpeechCopy().text('voice_note_failed')} $failure';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          capturingVoiceNote = false;
+          voiceCapture = null;
+        });
+      }
+    }
+  }
+
   void openNotes() {
+    noteActionsExpanded = false;
     keepBuffer();
     editingNote = null;
     noteQuote = null;
@@ -1964,6 +2107,7 @@ class _SourceReaderState extends State<SourceReader>
                             ),
                           NoteTextEditor(
                             controller: noteText,
+                            beforeDictation: () async => widget.repo.editable(),
                             label: 'Source note',
                             enabled: !noteSaving,
                           ),
@@ -2088,6 +2232,16 @@ class _SourceReaderState extends State<SourceReader>
       if (to > from) annotations.add(ReaderAnnotation(from, to, note: note));
     }
 
+    final spoken = spokenChunk;
+    if (spoken != null &&
+        spoken.passageId == id &&
+        spoken.display.source == p['text']) {
+      addRange({
+        'passage_id': id,
+        'start': spoken.source.start,
+        'end': spoken.source.end,
+      });
+    }
     for (final h in highlights) {
       addRange(h['locator_json']);
     }
@@ -2138,6 +2292,35 @@ class _SourceReaderState extends State<SourceReader>
           anchors: state.contextMenuAnchors,
           buttonItems: [
             ...buttons,
+            ContextMenuButtonItem(
+              label: SpeechCopy().text('listen'),
+              onPressed: () {
+                if (range == null) return;
+                ContextMenuController.removeAny();
+                setState(() {
+                  listening = true;
+                  listeningPassage = id;
+                  listeningOffset = range.start;
+                  spokenChunk = null;
+                });
+              },
+            ),
+            ContextMenuButtonItem(
+              label: SpeechCopy().text('speak_note'),
+              onPressed: () {
+                if (range == null) return;
+                ContextMenuController.removeAny();
+                speakNote(
+                  quote: range.quote,
+                  locator: {
+                    'passage_id': id,
+                    'start': range.start,
+                    'end': range.end,
+                    'content_hash': doc['content_hash'],
+                  },
+                );
+              },
+            ),
             ContextMenuButtonItem(
               label: 'Add note',
               onPressed: () {
@@ -2271,6 +2454,7 @@ class _SourceReaderState extends State<SourceReader>
       setState(() {
         searchTarget = null;
         readingPreferences = preferences;
+        spokenChunk = null;
         pageMargins = preferences.hideHeaders || preferences.hideFooters
             ? RepeatedPageMargins.detect(passages)
             : null;
@@ -2356,17 +2540,86 @@ class _SourceReaderState extends State<SourceReader>
       onEndDrawerChanged: (open) {
         if (!open) unawaited(widget.repo.sync());
       },
-      floatingActionButton: ValueListenableBuilder<String?>(
-        valueListenable: currentPassage,
-        builder: (context, value, child) => FloatingActionButton(
-          tooltip: positionNotes.isEmpty
-              ? 'Add note here'
-              : 'Notes here (${positionNotes.length}) or add note',
-          onPressed: passages.isEmpty ? null : openNotes,
-          child: const Icon(Icons.edit_note),
+      floatingActionButton: PopScope(
+        canPop: !noteActionsExpanded,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && noteActionsExpanded) {
+            setState(() {
+              noteActionsExpanded = false;
+            });
+          }
+        },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (noteActionsExpanded) ...[
+              FloatingActionButton.extended(
+                heroTag: 'reader-text-note',
+                icon: const Icon(Icons.edit_note),
+                label: Text(SpeechCopy().text('text_note')),
+                onPressed: capturingVoiceNote ? null : openNotes,
+              ),
+              const SizedBox(height: 12),
+              FloatingActionButton.extended(
+                heroTag: 'reader-speak-note',
+                icon: const Icon(Icons.mic_none),
+                label: Text(SpeechCopy().text('speak_note')),
+                onPressed: capturingVoiceNote ? null : speakNote,
+              ),
+              const SizedBox(height: 12),
+            ],
+            ValueListenableBuilder<String?>(
+              valueListenable: currentPassage,
+              builder: (context, value, child) => FloatingActionButton(
+                heroTag: 'reader-note-actions',
+                tooltip: noteActionsExpanded
+                    ? SpeechCopy().text('close_note_actions')
+                    : positionNotes.isEmpty
+                    ? 'Add note here'
+                    : 'Notes here (${positionNotes.length}) or add note',
+                onPressed: passages.isEmpty || capturingVoiceNote
+                    ? null
+                    : () => setState(() {
+                        noteActionsExpanded = !noteActionsExpanded;
+                      }),
+                child: Icon(
+                  noteActionsExpanded ? Icons.close : Icons.edit_note,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
-      bottomNavigationBar: passages.isEmpty
+      bottomSheet: voiceCapture,
+      bottomNavigationBar: listening
+          ? SpeechPlayer(
+              key: ValueKey(
+                '${doc['id']}:${doc['content_hash']}:${readingPreferences.hideHeaders}:${readingPreferences.hideFooters}:$listeningPassage:$listeningOffset',
+              ),
+              repo: widget.repo,
+              transport: widget.speechTransport,
+              document: doc,
+              passages: passages,
+              display: passageDisplay,
+              startPassage: listeningPassage,
+              startOffset: listeningOffset,
+              onClose: () => setState(() {
+                listening = false;
+                spokenChunk = null;
+              }),
+              onFollow: (id) {
+                if (activePassage != id) jump(id);
+              },
+              onSpoken: (chunk) {
+                if (mounted && spokenChunk != chunk) {
+                  setState(() {
+                    spokenChunk = chunk;
+                  });
+                }
+              },
+            )
+          : passages.isEmpty
           ? null
           : ValueListenableBuilder<String?>(
               valueListenable: currentPassage,
@@ -2420,6 +2673,16 @@ class _SourceReaderState extends State<SourceReader>
       appBar: AppBar(
         title: Text(doc['title'], maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
+          IconButton(
+            tooltip: SpeechCopy().text('listen'),
+            icon: const Icon(Icons.headphones_outlined),
+            onPressed: () => setState(() {
+              listening = !listening;
+              spokenChunk = null;
+              listeningPassage = selectedLocator?['passage_id'];
+              listeningOffset = selectedLocator?['start'];
+            }),
+          ),
           IconButton(
             onPressed: passages.isEmpty ? null : findInText,
             tooltip: 'Find in text',

@@ -78,9 +78,6 @@ export default function App() {
     [lastPage, setLastPage] = useState(1),
     [activeSearch, setActiveSearch] = useState(""),
     [sort, setSort] = useState("captured_at");
-  const [displayDate] = useState(() =>
-    new Date().toLocaleDateString(undefined, { month: "long", day: "numeric" }),
-  );
   const refreshSequence = useRef(0);
   const sessionEpoch = useRef(0);
   const userId = user?.id;
@@ -351,18 +348,27 @@ export default function App() {
           onClick={() => {
             leaveReader();
             setView("Home");
+            setPage(1);
+            setSort("captured_at");
+            setFilter("");
+            setCollectionFilter(null);
+            setTagFilter(null);
+            setActiveSearch("");
+            setMenu(false);
           }}
         >
           <span className="brand-mark">R</span>Reading Workspace
         </a>
-        <p className="eyebrow">YOUR WORKSPACE</p>
-        <nav>
+
+        <nav aria-label="Main navigation">
           {navigation.map((n, i) => (
             <button
               className={view === n && !selected ? "active" : ""}
               key={n}
+              aria-current={view === n && !selected ? "page" : undefined}
               onClick={() => {
                 setView(n);
+                if (n === "Home") setSort("captured_at");
                 setPage(1);
                 setActiveSearch("");
                 setFilter("");
@@ -402,7 +408,6 @@ export default function App() {
           <div className="avatar">{user.name.slice(0, 1)}</div>
           <div>
             <strong>{user.name}</strong>
-            <small>Personal workspace</small>
           </div>
           <button
             aria-label="Sign out"
@@ -483,78 +488,49 @@ export default function App() {
         ) : (
           <div className="page">
             <div className="page-heading">
-              <div>
-                <p className="eyebrow">A LITTLE SPACE TO THINK</p>
-                <h1>
-                  {view === "Home"
-                    ? `Welcome back, ${user.name.split(" ")[0]}.`
-                    : view}
-                </h1>
-                <p className="subtle">
-                  {view === "Home"
-                    ? "Pick up where you left off, or discover your next good read."
-                    : "Your sources, ideas, and connections in one place."}
-                </p>
-              </div>
-              <span className="date">{displayDate}</span>
+              <h1>{view === "Home" ? "Your reading space" : view}</h1>
+              {view === "Home" && (
+                <button
+                  className="text-button"
+                  onClick={() => setView("Search")}
+                >
+                  ⌕ Search
+                </button>
+              )}
             </div>
             {view === "Home" && (
               <>
-                <div className="stats">
-                  <Stat
-                    value={
-                      items.filter((d) => d.reading_status === "unread").length
-                    }
-                    label="Waiting to be read"
-                  />
-                  <Stat
-                    value={
-                      items.filter((d) => d.reading_status === "reading").length
-                    }
-                    label="In progress"
-                  />
-                  <Stat value={highlights.length} label="Ideas highlighted" />
-                  <Stat
-                    value={
-                      items.filter((d) =>
-                        ["queued", "processing"].includes(d.extraction_status),
-                      ).length
-                    }
-                    label="Being prepared"
-                  />
-                </div>
-                <h2>
-                  Continue reading{" "}
-                  <span className="subtle">
-                    Make room for a new perspective.
-                  </span>
-                </h2>
-                <div className="cards">
-                  {items
-                    .filter((d) => d.reading_status === "reading")
-                    .slice(0, 3)
-                    .map((d) => (
-                      <Card
-                        key={d.id}
-                        document={d}
-                        open={() => openDocument(d)}
-                      />
-                    ))}
-                  {!items.some((d) => d.reading_status === "reading") && (
-                    <div className="empty-inline">
-                      Open a saved source to start reading.
-                    </div>
-                  )}
-                </div>
-                <h2>
-                  Recently saved{" "}
-                  <button
-                    className="text-button"
-                    onClick={() => setView("All items")}
+                {items.some((d) => d.reading_status === "reading") && (
+                  <section
+                    aria-label="Continue reading"
+                    className="resume-section"
                   >
-                    View library →
-                  </button>
-                </h2>
+                    <h2>Continue reading</h2>
+                    <div className="cards">
+                      {items
+                        .filter((d) => d.reading_status === "reading")
+                        .slice(0, 3)
+                        .map((d) => (
+                          <Card
+                            key={d.id}
+                            document={d}
+                            open={() => openDocument(d)}
+                          />
+                        ))}
+                    </div>
+                  </section>
+                )}
+                {items.length > 0 && (
+                  <div className="section-heading">
+                    <h2>Recently saved</h2>
+                    <button
+                      className="text-button"
+                      onClick={() => setView("All items")}
+                    >
+                      View library →
+                    </button>
+                  </div>
+                )}
               </>
             )}
             {["Home", "All items", "Search", "AI assistant"].includes(view) && (
@@ -641,7 +617,7 @@ export default function App() {
                 {!displayItems.length && (
                   <Empty action={() => setCaptureOpen(true)} />
                 )}{" "}
-                {lastPage > 1 && (
+                {view !== "Home" && lastPage > 1 && (
                   <div className="pagination">
                     <button
                       disabled={page === 1}
@@ -801,27 +777,31 @@ export default function App() {
                 onError={setError}
               />
             )}
-            {view === "Home" && (
-              <div className="dashboard-bottom">
-                <section>
+            {view === "Home" && notes.length > 0 && (
+              <section className="recent-notes" aria-label="Recent notes">
+                <div className="section-heading">
                   <h2>Recent notes</h2>
+                  <button
+                    className="text-button"
+                    onClick={() => setView("Documents")}
+                  >
+                    View documents →
+                  </button>
+                </div>
+                <div className="note-previews">
                   {notes.slice(0, 3).map((n) => (
-                    <p key={n.id}>
+                    <button
+                      key={n.id}
+                      className="note-preview"
+                      onClick={() => setView("Documents")}
+                    >
                       <strong>{n.title || "Untitled note"}</strong>
-                      <br />
-                      {noteSummary(n.body, 140)}
-                    </p>
+                      <span>{noteSummary(n.body, 140)}</span>
+                      <small>Open documents →</small>
+                    </button>
                   ))}
-                  {!notes.length && (
-                    <p className="subtle">Your next idea starts with a note.</p>
-                  )}
-                </section>
-                <section className="quiet-callout">
-                  <span>✧</span>
-                  <h2>Read. Reflect. Connect.</h2>
-                  <p>Keep the source close and give your ideas room to grow.</p>
-                </section>
-              </div>
+                </div>
+              </section>
             )}
           </div>
         )}
@@ -845,14 +825,6 @@ export default function App() {
     </div>
   );
 }
-function Stat({ value, label }: { value: number; label: string }) {
-  return (
-    <div>
-      <strong>{value}</strong>
-      <span>{label}</span>
-    </div>
-  );
-}
 function Status({ document: d }: { document: Document }) {
   return (
     <span className={"status " + d.extraction_status}>
@@ -867,8 +839,10 @@ function Card({ document: d, open }: { document: Document; open: () => void }) {
     <button className="reading-card" onClick={open}>
       <span className="eyebrow">{d.publisher || d.type}</span>
       <h3>{d.title}</h3>
-      <Status document={d} />
-      <span className="card-arrow">↗</span>
+      {d.extraction_status !== "ready" && <Status document={d} />}
+      <span className="card-arrow" aria-hidden="true">
+        Resume →
+      </span>
     </button>
   );
 }
@@ -876,10 +850,10 @@ function Empty({ action }: { action: () => void }) {
   return (
     <div className="empty">
       <span>▤</span>
-      <h2>Your next good read belongs here.</h2>
-      <p>Save an article or import a PDF to start your workspace.</p>
+      <h2>Your library starts here</h2>
+      <p>Save a link or import a PDF, EPUB or text file.</p>
       <button className="primary" onClick={action}>
-        Save your first link
+        Save a link
       </button>
     </div>
   );

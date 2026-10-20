@@ -6,6 +6,8 @@ With an active subscription, consent and provider setup, ask about one readable 
 
 ## Contracts and implementation
 
+Navigation update (2026-10-20): mobile's bottom AI destination has been replaced by Collections. Multi-source AI is no longer exposed through that destination. Source-level AI, web controls, consent and backend routes remain implemented pending the separately approved retirement work; this is not a claim that AI has been fully disabled.
+
 `GroundedAi`, `AiController`, `AiMeter`, conversations/messages. Bounded keyword retrieval (24 passages / 16,000 characters), JSON provider contract, 1,000 output tokens, 45-second timeout, exact-quote validation, HTTPS outside local/test, monthly request reservation committed separately in PostgreSQL.
 
 Detailed payloads and errors: [API reference](../api.md). Shared decisions: [architecture](../architecture.md).

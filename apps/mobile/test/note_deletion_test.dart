@@ -271,6 +271,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byType(FloatingActionButton));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Text note'));
+        await tester.pumpAndSettle();
         await tester.tap(
           find.descendant(
             of: find.byType(Drawer),

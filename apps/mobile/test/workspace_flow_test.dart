@@ -79,15 +79,19 @@ void main() {
   }
 
   testWidgets(
-    'collection creation and focused dismissal survive route animations locally',
+    'Collections replaces AI and shares local collection creation with Library',
     (tester) async {
       await tester.pumpWidget(ReadingApp(repository: repo));
       await until(
         tester,
         () => find.byType(NavigationBar).evaluate().isNotEmpty,
       );
-      await tester.tap(find.text('Library'));
+      expect(find.widgetWithText(NavigationDestination, 'AI'), findsNothing);
+      await tester.tap(
+        find.widgetWithText(NavigationDestination, 'Collections'),
+      );
       await tester.pumpAndSettle();
+      expect(find.text('All saved sources'), findsNothing);
       await tester.tap(find.text('New'));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -106,6 +110,10 @@ void main() {
       await tester.runAsync(() async {
         expect((await store.all('collections')).single['name'], 'Research');
       });
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Library'));
+      await tester.pumpAndSettle();
+      expect(find.text('All saved sources'), findsOneWidget);
+      expect(find.text('Research'), findsOneWidget);
       await tester.tap(find.text('New'));
       await tester.pumpAndSettle();
       await tester.enterText(

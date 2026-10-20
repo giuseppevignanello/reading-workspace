@@ -86,6 +86,8 @@ void main() {
           );
           await tester.tap(find.byType(FloatingActionButton));
           await tester.pumpAndSettle();
+          await tester.tap(find.text('Text note'));
+          await tester.pumpAndSettle();
           final drawer = find.byType(Drawer);
           expect(
             Theme.of(tester.element(drawer)).brightness,
@@ -139,6 +141,8 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.byType(FloatingActionButton));
           await tester.pumpAndSettle();
+          await tester.tap(find.text('Text note'));
+          await tester.pumpAndSettle();
           expect(editor().document.toPlainText(), 'Unfinished new note\n');
           expect(find.text('Save note'), findsOneWidget);
           expect(find.text('See reference'), findsNothing);
@@ -147,6 +151,8 @@ void main() {
           tester.widget<Slider>(find.byType(Slider)).onChanged!(29);
           await tester.pumpAndSettle();
           await tester.tap(find.byType(FloatingActionButton));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Text note'));
           await tester.pumpAndSettle();
           expect(
             find.descendant(of: drawer, matching: find.text('Distant thought')),
@@ -162,6 +168,8 @@ void main() {
           tester.widget<Slider>(find.byType(Slider)).onChanged!(15);
           await tester.pumpAndSettle();
           await tester.tap(find.byType(FloatingActionButton));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Text note'));
           await tester.pumpAndSettle();
           expect(find.text('No notes at this position.'), findsOneWidget);
           expect(find.text('Save note'), findsOneWidget);

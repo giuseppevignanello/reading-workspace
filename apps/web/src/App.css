@@ -276,33 +276,6 @@ h2 > .subtle {
   color: #949c8d;
   white-space: nowrap;
 }
-.stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  border: 1px solid #e1e6da;
-  background: #f5f7f0;
-  border-radius: 10px;
-  padding: 24px 0;
-  margin-bottom: 39px;
-}
-.stats > div {
-  padding: 0 25px;
-  border-right: 1px solid #e1e6da;
-}
-.stats > div:last-child {
-  border: 0;
-}
-.stats strong {
-  display: block;
-  font-family: Georgia, serif;
-  font-size: 28px;
-  font-weight: 400;
-  margin-bottom: 7px;
-}
-.stats span {
-  font-size: 10px;
-  color: #7b8973;
-}
 .cards {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -407,36 +380,6 @@ h2 > .subtle {
   border: 0;
   background: none;
   color: #9aa58f;
-}
-.dashboard-bottom {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 35px;
-  margin-top: 30px;
-}
-.dashboard-bottom section {
-  font-size: 12px;
-  line-height: 1.7;
-}
-.quiet-callout {
-  padding: 25px;
-  background: #f1f3e9;
-  border-radius: 10px;
-  margin-top: 20px;
-}
-.quiet-callout > span {
-  font-size: 25px;
-  color: #78925e;
-}
-.quiet-callout h2 {
-  font:
-    19px "Libre Baskerville",
-    Georgia,
-    serif;
-  margin: 12px 0;
-}
-.quiet-callout p {
-  color: #86927a;
 }
 .filters {
   display: flex;
@@ -904,9 +847,6 @@ mark.pink {
   .reader-toolbar {
     flex-wrap: wrap;
   }
-  .stats > div {
-    padding: 0 15px;
-  }
   .brand {
     font-size: 12px;
   }
@@ -922,13 +862,6 @@ mark.pink {
   }
   .cards {
     grid-template-columns: 1fr 1fr;
-  }
-  .stats {
-    grid-template-columns: 1fr 1fr;
-    gap: 25px;
-  }
-  .stats > div:nth-child(2) {
-    border: 0;
   }
   .auth-story {
     padding: 45px 12%;
@@ -983,24 +916,14 @@ mark.pink {
   .cards {
     grid-template-columns: 1fr;
   }
-  .stats span {
-    font-size: 10px;
-  }
   .item-row {
     gap: 12px;
   }
   .item-row .status {
-    font-size: 9px;
+    font-size: 11px;
   }
   .item-title strong {
     font-size: 12px;
-  }
-  .row-action {
-    display: none;
-  }
-  .dashboard-bottom {
-    grid-template-columns: 1fr;
-    gap: 10px;
   }
   h2 > .subtle {
     display: none;
@@ -1296,7 +1219,6 @@ mark.pink {
     .active,
     .notice,
     .stat,
-    .quiet-callout,
     .position-navigation,
     .reader-position,
     .visual-note-editor,
@@ -1335,7 +1257,6 @@ mark.pink {
 
 :root[data-theme="dark"]
   :is(
-    .stats,
     .count,
     .avatar,
     .status,
@@ -1352,7 +1273,6 @@ mark.pink {
     nav button,
     .nav-symbol,
     .text-button,
-    .stats span,
     .card-arrow,
     .context-note small,
     .auth small,
@@ -1376,6 +1296,190 @@ mark.pink {
   color: #ffd3bd;
 }
 :root[data-theme="dark"]
-  :is(.stats, .item-list, .item-row, .reader-toolbar, .note-card, .group-row) {
+  :is(.item-list, .item-row, .reader-toolbar, .note-card, .group-row) {
   border-color: var(--border);
+}
+
+/* Quiet workspace: content and actions carry the hierarchy. */
+.sidebar {
+  padding: 28px 18px 22px;
+  background: var(--surface-soft);
+}
+.sidebar > nav {
+  margin-top: 38px;
+}
+.sidebar-bottom strong {
+  overflow-wrap: anywhere;
+}
+.topbar {
+  background: var(--surface);
+}
+.upload-button {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 9px 13px;
+}
+.upload-button:focus-within {
+  outline: 3px solid #7a9e66;
+  outline-offset: 3px;
+}
+.upload-button input {
+  display: block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.page {
+  max-width: 1180px;
+  padding-top: 44px;
+}
+.page-heading {
+  margin-bottom: 36px;
+}
+.page-heading h1 {
+  margin: 0;
+}
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 34px 0 16px;
+}
+.section-heading h2 {
+  margin: 0;
+}
+.resume-section > h2 {
+  margin: 0 0 18px;
+}
+.cards {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.reading-card {
+  min-height: 205px;
+  border-radius: 12px;
+  padding: 24px;
+  transition:
+    border-color 150ms,
+    transform 150ms;
+}
+.reading-card:hover {
+  border-color: var(--link);
+  transform: translateY(-2px);
+}
+.reading-card h3 {
+  overflow-wrap: anywhere;
+  margin-bottom: 32px;
+}
+.card-arrow {
+  font-size: 11px;
+  color: var(--link);
+}
+.item-row {
+  gap: 16px;
+  padding: 18px 8px;
+}
+.item-row:hover {
+  background: var(--surface-soft);
+}
+.item-title strong {
+  font-size: 14px;
+}
+.item-title small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.item-title:hover {
+  background: transparent;
+  color: var(--link);
+}
+.document-icon {
+  border-radius: 8px;
+}
+.row-action {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--muted);
+}
+.status {
+  font-size: 11px;
+  color: #4c633d;
+}
+.note-previews {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.note-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  text-align: left;
+  padding: 22px;
+  border-radius: 10px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.note-preview span {
+  color: var(--muted);
+  line-height: 1.7;
+  font-size: 13px;
+}
+.note-preview small {
+  margin-top: auto;
+  color: var(--link);
+}
+:root[data-theme="dark"] .note-preview {
+  background: var(--surface);
+}
+@media (max-width: 950px) {
+  .cards,
+  .note-previews {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 680px) {
+  .cards,
+  .note-previews {
+    grid-template-columns: 1fr;
+  }
+  .topbar > div {
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .topbar {
+    min-height: 68px;
+    height: auto;
+  }
+  .topbar button,
+  .upload-button {
+    padding: 9px;
+    font-size: 12px;
+  }
+  .item-row {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .item-title {
+    flex-basis: calc(100% - 68px);
+  }
+  .item-row > .status {
+    margin-left: 55px;
+  }
+  .row-action {
+    margin-left: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reading-card {
+    transition: none;
+  }
+  .reading-card:hover {
+    transform: none;
+  }
 }

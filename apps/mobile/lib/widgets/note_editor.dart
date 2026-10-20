@@ -1,5 +1,9 @@
 import 'dart:async';
 
+import '../audio/dictation_dialog.dart';
+import '../audio/native_speech.dart';
+import '../audio/speech_copy.dart';
+
 import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'package:markdown_quill/markdown_quill.dart' as mq;
 import 'package:flutter/material.dart';
@@ -162,12 +166,16 @@ class NoteTextEditor extends StatefulWidget {
   final TextEditingController controller;
   final String label;
   final bool enabled, expands;
+  final Future<void> Function()? beforeDictation;
+  final SpeechTransport? speechTransport;
   const NoteTextEditor({
     super.key,
     required this.controller,
     required this.label,
     this.enabled = true,
     this.expands = false,
+    this.beforeDictation,
+    this.speechTransport,
   });
   @override
   State<NoteTextEditor> createState() => _NoteTextEditorState();
@@ -180,6 +188,7 @@ class _NoteTextEditorState extends State<NoteTextEditor> {
   StreamSubscription? changes;
   late String lastBody;
   bool updating = false;
+  bool dictationOpen = false;
   @override
   void initState() {
     super.initState();
@@ -259,6 +268,59 @@ class _NoteTextEditorState extends State<NoteTextEditor> {
     focus.dispose();
     scroll.dispose();
     super.dispose();
+  }
+
+  Future<void> dictate() async {
+    if (!widget.enabled || dictationOpen) return;
+    setState(() {
+      dictationOpen = true;
+    });
+    try {
+      await widget.beforeDictation?.call();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          dictationOpen = false;
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    final document = rich.document;
+    final selection = rich.selection;
+    final target = widget.controller;
+    String? value;
+    try {
+      value = await dictateNote(context, transport: widget.speechTransport);
+    } finally {
+      if (mounted) {
+        setState(() {
+          dictationOpen = false;
+        });
+      }
+    }
+    if (!mounted ||
+        !widget.enabled ||
+        value == null ||
+        target != widget.controller ||
+        document != rich.document) {
+      return;
+    }
+    // Insert plain text into the visual document, preserving surrounding marks,
+    // selection and editor undo. The existing explicit-save path is unchanged.
+    final start = selection.isValid
+        ? selection.start.clamp(0, document.length - 1)
+        : document.length - 1;
+    final end = selection.isValid
+        ? selection.end.clamp(start, document.length - 1)
+        : start;
+    rich.replaceText(
+      start,
+      end - start,
+      value,
+      TextSelection.collapsed(offset: start + value.length),
+    );
+    focus.requestFocus();
   }
 
   q.Attribute attribute(NoteStyle style) => switch (style) {
@@ -365,6 +427,11 @@ class _NoteTextEditorState extends State<NoteTextEditor> {
                       ),
                     ),
                   ),
+                IconButton(
+                  tooltip: SpeechCopy().text('dictate'),
+                  onPressed: widget.enabled && !dictationOpen ? dictate : null,
+                  icon: const Icon(Icons.mic_none),
+                ),
                 IconButton(
                   tooltip: 'Undo',
                   onPressed: widget.enabled && rich.hasUndo ? rich.undo : null,
