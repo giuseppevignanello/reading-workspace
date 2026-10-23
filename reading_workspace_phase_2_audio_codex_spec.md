@@ -42,7 +42,7 @@ The October 19 technical brief describes:
 - Highlights with passage IDs, Unicode code-point start/end offsets, exact selected quotations and content hashes. Native/web text selection APIs may use UTF-16 offsets.
 - Reader checkpoints and synchronized reading progress are distinct concepts.
 - Source notebooks, canonical notes (note_key), writing documents (metadata_json.kind = draft), and reusable note references.
-- Laravel 13 backend, PostgreSQL tenant controls, Sanctum, Stripe/RevenueCat verification, web Pro entitlement.
+- FastAPI 13 backend, PostgreSQL tenant controls, database-backed sessions, Stripe/RevenueCat verification, web Pro entitlement.
 - Local anonymous mode has no backend telemetry. Account-bound telemetry, if any, is content-free.
 - Source originals and extraction may be incomplete or malformed; scanned PDFs are not guaranteed to contain readable text.
 Audit these facts rather than assuming the file paths or API shapes remain unchanged. If Phase 1's no-AI transition is incomplete, explicitly identify dependency conflicts before Phase 2 implementation. Speech features must not accidentally reactivate removed AI chat/summarization functionality.
@@ -89,7 +89,7 @@ Flutter Reader / Note Editor
 
 Pro cloud TTS only:
 Flutter (authorized Pro, consented chunk text)
-       --> Laravel API (verify subscription + allowance + rate limits)
+       --> Python FastAPI API (verify subscription + allowance + rate limits)
        --> Approved TTS provider (server-held credentials)
        --> Short-lived audio stream or chunk response
        --> Flutter audio playback
@@ -296,7 +296,7 @@ The price is in USD, while subscription revenue is in EUR; account for VAT, paym
 
 At €2.99 VAT-inclusive, 20,000 characters can consume a substantial fraction of contribution margin, especially for in-app purchases. Require a founder-approved unit economics spreadsheet or configuration note before enabling premium TTS for all Pro users.
 Atomic usage accounting
-Suggested tables (adapt to current Laravel schema and billing model):
+Suggested tables (adapt to current FastAPI schema and billing model):
 speech_allowance_periods
   id, user_id, entitlement_key, period_start_utc, period_end_utc,
   included_characters, reserved_characters, consumed_characters,

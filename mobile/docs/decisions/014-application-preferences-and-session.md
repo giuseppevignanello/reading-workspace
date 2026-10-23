@@ -1,0 +1,13 @@
+# 014 — Application appearance and active reading sessions
+
+Date: 2026-10-19
+
+Appearance belongs to the installation/browser rather than a document or subscribed account. Mobile reuses Flutter secure storage for `app_theme`, loads it before displaying the application, and owns one observable light/dark state above MaterialApp. Writes serialize so rapid toggles cannot persist an older choice last. Web owns the theme above its Reader, stores `reading.theme` in localStorage, and preserves the existing paper option. Storage failure keeps the current session usable and reports failed persistence. Neither setting uses cloud transport or changes entitlement.
+
+Active-session navigation is distinct from synchronized reading progress and per-document device checkpoints. Mobile stores `active_reader` as a stable document UUID in the current SQLite workspace; existing `{passage_id,fraction}` checkpoints remain untouched. Resolving through identities preserves the active source across fully acknowledged integer-ID mapping. Clear stale/deleted targets and clear the marker on deliberate reader exit. Incoming initial shares precede automatic reader restoration. Never search a different account database for a saved document.
+
+Web keys active document IDs and checkpoints by authenticated user ID, loads through the authorized document endpoint only after subscription validation, and invalidates pending navigation on account changes. Device checkpoint writes are throttled and flushed at lifecycle boundaries. Explicit note targets override device checkpoints, then synchronized bookmarks. Browser storage does not confer authorization.
+
+Keep native PDF coordinates outside the extracted-reader checkpoint contract. Relative positions are approximate after repagination, and abrupt process termination can lose the latest unsaved interval. Do not rewrite originals, extracted passages, annotation locators, cloud progress, migration snapshots or content hashes to implement these preferences. No new dependencies or API/schema changes are required.
+
+The pending-share inbox reuses secure storage and serializes all incoming payload mutations. SQLite remains the durable source record store. URL receipt, saved-source acknowledgement and extraction completion are separate stages; interrupted extraction resumes on app startup. Native share acknowledgement is only reset after durable receipt. Exact existing shared URLs reuse their source, avoiding duplicate captures across acknowledgement interruptions. Extraction jobs finish before cloud snapshot migration begins, preserving exact local extraction.

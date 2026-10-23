@@ -1,0 +1,83 @@
+[
+  {
+    "name": "Unicode bold",
+    "body": "😀 **café** source",
+    "plain": "😀 café source",
+    "mark": "bold"
+  },
+  {
+    "name": "Italic",
+    "body": "_idea_",
+    "plain": "idea",
+    "mark": "italic"
+  },
+  {
+    "name": "Combined",
+    "body": "***idea***",
+    "plain": "idea",
+    "mark": "bold"
+  },
+  {
+    "name": "Nested",
+    "body": "**bold and *italic* inside**",
+    "plain": "bold and italic inside",
+    "mark": "italic"
+  },
+  {
+    "name": "Strike",
+    "body": "~~old~~",
+    "plain": "old",
+    "mark": "strike"
+  },
+  {
+    "name": "Code",
+    "body": "`a *literal*`",
+    "plain": "a *literal*",
+    "mark": "code"
+  },
+  {
+    "name": "Heading",
+    "body": "## Title",
+    "plain": "Title"
+  },
+  {
+    "name": "Bullets",
+    "body": "- one\n- two",
+    "plain": "one\ntwo"
+  },
+  {
+    "name": "Numbers",
+    "body": "1. one\n2. two",
+    "plain": "one\ntwo"
+  },
+  {
+    "name": "Quote",
+    "body": "> something",
+    "plain": "something"
+  },
+  {
+    "name": "Blank lines",
+    "body": "one\n\ntwo",
+    "plain": "one\n\ntwo"
+  },
+  {
+    "name": "Escaped marks",
+    "body": "\\*literal\\*",
+    "plain": "*literal*"
+  },
+  {
+    "name": "HTML literal",
+    "body": "<img src=x onerror=alert(1)>",
+    "plain": "<img src=x onerror=alert(1)>"
+  },
+  {
+    "name": "Links literal",
+    "body": "[click](javascript:alert(1))",
+    "plain": "[click](javascript:alert(1))"
+  },
+  {
+    "name": "Serializer entities",
+    "body": "&lt;literal&gt; &amp; more",
+    "plain": "<literal> & more"
+  }
+]

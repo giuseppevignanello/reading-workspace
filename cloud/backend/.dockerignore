@@ -1,0 +1,9 @@
+*
+!requirements.txt
+!workspace/
+!workspace/*.py
+!alembic/
+!alembic/env.py
+!alembic/versions/
+!alembic/versions/*.py
+!alembic.ini

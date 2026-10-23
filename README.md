@@ -1,30 +1,10 @@
 # Reading Workspace
 
-A P0 implementation of the capture → read → annotate → organize → retrieve → understand workflow.
+Two independent projects, ready to move into separate repositories:
 
-- `backend/`: Laravel 13 API, PostgreSQL migrations, queues, authorization, extraction, search, AI orchestration.
-- `apps/web/`: React 19 + TypeScript responsive web application.
-- `apps/mobile/`: Flutter Android/iOS client with SQLite, local FTS, durable outbox, native share-target configuration, and PDF viewing.
-- `docs/`: product behavior, API contracts, architectural decisions, setup, operations, testing, and release acceptance.
+- [`mobile/`](mobile/README.md): standalone Flutter/SQLite Android and iOS application. No backend, account, subscription, cloud AI or telemetry calls.
+- [`cloud/`](cloud/README.md): Python FastAPI API, durable extraction/synchronization workers, PostgreSQL and React/TypeScript web application. Web content requires an active subscription.
 
-Start with [setup](docs/setup.md), then the [documentation index](docs/README.md). Read [implementation status](docs/status.md) before treating the application as a release candidate. Generated dependencies, local credentials, and the workspace-local SDK are ignored.
+Each directory owns its dependencies, configuration, setup and documentation. Neither project imports the other's source or requires its checkout. Future mobile integration will use the cloud HTTP API through an explicit adapter.
 
-The approved privacy architecture uses server-side processing and encrypted storage with strict tenant isolation. It does not claim zero-access or end-to-end encryption. See [the decision](docs/decisions/001-privacy-architecture.md).
-
-## Verification
-
-```sh
-cd backend
-php artisan test
-cd ../apps/web
-npm ci
-npm run build
-npm run lint
-npm test
-cd ../mobile
-flutter pub get
-flutter analyze
-flutter test
-```
-
-With the local PostgreSQL service running and the runtime `.env` configured, run `php scripts/verify-postgres.php` from the repository root. Native builds require platform SDKs; source analysis and tests do not prove Android/iOS acceptance.
+Existing local data and source files are retained. Cloud data conversion is explicit, read-only at the source, validated before import, and atomic at the target. See [architecture decision](cloud/docs/decisions/022-python-and-independent-projects.md) and [product specification](design-doc.md).

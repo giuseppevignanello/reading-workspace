@@ -1,0 +1,3 @@
+# Local data contracts
+
+This app currently has no operational cloud API client. All `WorkspaceApi` entry points reject before HTTP; no endpoint or credential setting enables it. Local SQLite stores entity JSON, exact original bytes, source hashes/passages, Unicode code-point locators, stable UUID note keys, relationships, versioned tombstones and recovery snapshots. `body` remains the supported Markdown string. Future server integration must use a versioned HTTP contract and full acknowledgement before synchronization, with original content/annotations preserved. See [standalone](standalone.md).

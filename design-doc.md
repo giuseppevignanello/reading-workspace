@@ -1,6 +1,9 @@
 # **Reading Workspace**
 
-> Approved architecture update (2026-10-14): mobile is free forever, anonymous and entirely local (SQLite, on-device extraction, PDF/EPUB/TXT, annotations, organization, search and local export). Free mode makes no backend/AI/telemetry calls. Web requires login and an active paid/trial/promotional subscription. Account creation alone grants no cloud access. Upgrade uses a resumable complete-snapshot migration before enabling sync. Cancellation preserves paid-period access, then returns mobile to local mode; cloud recovery retention is 90 days. Billing: Stripe web, RevenueCat native. This supersedes conflicting account-required/cache-only assumptions below. See [tier decision](docs/decisions/003-local-free-cloud-subscription.md), [migration](docs/features/local-cloud-migration.md) and [implementation status](docs/status.md).
+> Approved override (2026-10-23): two independently movable projects, `cloud/` (Python FastAPI/SQLAlchemy/Alembic API and worker, React/TypeScript web, PostgreSQL) and `mobile/` (standalone Flutter/SQLite). Mobile has no backend/account/billing/AI/telemetry flow, including restored sessions and background deliveries. Web/cloud content requires a separately active subscription. Future mobile integration uses versioned HTTP APIs and complete snapshot acknowledgement before enabling sync. Preserve every existing original, source, annotation and recovery snapshot. Earlier cross-device/native billing descriptions below are future plans, not currently available mobile behavior. See [decision 022](cloud/docs/decisions/022-python-and-independent-projects.md), [cloud setup](cloud/README.md) and [mobile setup](mobile/README.md).
+
+
+> Approved architecture update (2026-10-14): mobile is free forever, anonymous and entirely local (SQLite, on-device extraction, PDF/EPUB/TXT, annotations, organization, search and local export). Free mode makes no backend/AI/telemetry calls. Web requires login and an active paid/trial/promotional subscription. Account creation alone grants no cloud access. Upgrade uses a resumable complete-snapshot migration before enabling sync. Cancellation preserves paid-period access, then returns mobile to local mode; cloud recovery retention is 90 days. Billing: Stripe web, RevenueCat native. This supersedes conflicting account-required/cache-only assumptions below. See [tier decision](cloud/docs/decisions/003-local-free-cloud-subscription.md), [migration](cloud/docs/features/local-cloud-migration.md) and [implementation status](cloud/docs/status.md).
 
 
 ## **Product Design Document**
@@ -8,7 +11,7 @@
 **Version:** 2.0  
 **Status:** Product specification  
 **Platforms:** Android, iOS, Web  
-**Backend:** Laravel API  
+**Backend:** Python FastAPI API
 **Database:** PostgreSQL  
 **Local storage:** SQLite  
 **Mobile framework:** Flutter  
@@ -549,7 +552,7 @@ The product consists of:
 * Flutter mobile application.  
 * React web application.  
 * Optional browser extension.  
-* Laravel REST API.  
+* FastAPI REST API.
 * PostgreSQL database.  
 * SQLite local database on mobile.  
 * Object storage for supported files and derived artifacts.  
@@ -599,7 +602,7 @@ The web app should not directly access the production database.
 
 ## **7.4 Backend**
 
-**Stack:** Laravel API.
+**Stack:** Python FastAPI API.
 
 Responsibilities:
 
@@ -628,7 +631,7 @@ Use SQLite for local item metadata, cached article content, reading progress, no
 
 ## **7.6 Background processing**
 
-Use Laravel queues for tasks that should not block API requests:
+Use FastAPI queues for tasks that should not block API requests:
 
 * URL extraction.  
 * Metadata enrichment.  
@@ -645,7 +648,7 @@ Background jobs must be retryable, observable, idempotent where possible, and su
 
 # **8\. Data Model**
 
-The schema below is a conceptual starting point. The implementation should use Laravel migrations and explicit relationships, indexes, and foreign-key constraints.
+The schema below is a conceptual starting point. The implementation should use FastAPI migrations and explicit relationships, indexes, and foreign-key constraints.
 
 ## **8.1 users**
 
@@ -857,7 +860,7 @@ Every user-specific resource must enforce authorization at the backend.
 * `GET /api/v1/me`  
 * `PATCH /api/v1/me`
 
-Use a suitable Laravel authentication strategy for first-party mobile and web clients. Token storage and session handling must follow the security model for each platform.
+Use a suitable FastAPI authentication strategy for first-party mobile and web clients. Token storage and session handling must follow the security model for each platform.
 
 ## **9.2 Documents and library**
 
@@ -1266,7 +1269,7 @@ Capture latency, extraction failure rate, and retry success rate.
 * Collections and tags.  
 * Basic search.  
 * Local SQLite storage for mobile.  
-* Laravel API and PostgreSQL.  
+* Python FastAPI API and PostgreSQL.
 * Basic synchronization.  
 * AI summaries and source-grounded questions for supported documents.  
 * Source citations in AI answers.  
@@ -1312,7 +1315,7 @@ A realistic initial plan is approximately 10–12 weeks for a focused team using
 
 * Repository and project setup.  
 * Authentication.  
-* Laravel API.  
+* Python FastAPI API.
 * PostgreSQL schema.  
 * Mobile app foundation.  
 * Web app foundation.  
@@ -1472,7 +1475,7 @@ reading-research-workspace/
 │   ├── mobile/             \# Flutter  
 │   ├── web/                \# React \+ TypeScript  
 │   └── browser-extension/  \# Optional later phase  
-├── backend/                \# Laravel API  
+├── backend/                \# Python FastAPI API
 ├── docs/  
 │   ├── design\_doc.md  
 │   ├── api.md  
@@ -1500,7 +1503,7 @@ For each feature:
 
 * Working mobile application.  
 * Working responsive web application.  
-* Laravel API.  
+* Python FastAPI API.
 * PostgreSQL migrations.  
 * SQLite local persistence.  
 * Article capture and extraction pipeline.  

@@ -1,0 +1,17 @@
+# Architecture
+
+The independent cloud project contains a Python FastAPI API, SQLAlchemy domain/persistence, Alembic schema migrations, a durable Python extraction worker and React/TypeScript web. It has no dependency on the mobile repository. See [decision 022](decisions/022-python-and-independent-projects.md).
+
+Web uses one origin, HTTP-only opaque sessions, hashed database tokens, SameSite cookies and CSRF. Passwords use salted scrypt; the importer verifies previous password hashes without exposing them. Registration creates no subscription. Every content/search/sync/migration/AI route verifies a current paid/trial/promotional entitlement and resource ownership. Export/account/billing recovery remains accessible without premium. Errors preserve `message`, `errors` and conflict `current` response conventions.
+
+`rw_entities` stores versioned document/annotation/group records with preserved JSON metadata. IDs are positive cloud integers; record kind is always checked with owner. `rw_identities` maps snapshot UUIDs; notes retain canonical `note_key` identity. Immutable manifests use SHA-256 of exact uploaded UTF-8, staged original hashes and full atomic acknowledgement. An unchanged snapshot receives current cloud data; stale edits conflict. Missing files/relationships roll back import, and completed batches return the original acknowledgement.
+
+PostgreSQL private tables use forced tenant RLS with transaction-local `app.user_id`. Runtime roles must be NOSUPERUSER/NOBYPASSRLS; migrations/imports use separately reviewed credentials. Explicit owner checks remain mandatory. Identity/session lookup and content-free rate/job tables are separate boundaries. Every worker establishes tenant context before loading content and rechecks subscription. SQLite supports local development, not proof of RLS.
+
+Captures and jobs commit together before extraction. A separately supervised worker claims durable jobs using row locks, retries with backoff and stores generic errors. Original file bytes use a private encrypted directory and a separately configured Fernet key. HTTP acquisition validates every destination/redirect, rejects nonpublic IPs, pins the socket IP while preserving TLS hostname verification, ignores proxies, limits protocols/ports/time/redirects/bytes and executes no scripts. BeautifulSoup yields safe text; pypdf and bounded ZIP/spine parsing handle PDF/EPUB. OCR and DRM are unsupported.
+
+AI uses bounded passage retrieval, exact citation validation, consent, policy approval and a separately committed monthly quota reservation. Source text is untrusted evidence. Provider behavior and correct interpretation are not guaranteed by citation verification. No cloud/mobile telemetry SDK or administrator content browser is included.
+
+The current search baseline is case-insensitive owner-scoped text matching, capped at 50 matches per group. Large cloud libraries need query-level pagination/index tuning and streamed exports before scalability claims. Library responses contain 50 metadata records; sync pages contain ten documents/fifty other records with a bounded cursor. JSON snapshots remain capped at 20,000 records and 20 MiB per original.
+
+Mobile is a separate standalone project with SQLite, local original files, source-site article extraction and OS-local speech. It never calls this service. Future integration requires a new explicit HTTP adapter and full acknowledgement before sync; no shared checkout or package is assumed.

@@ -1,0 +1,3 @@
+# Mobile validation
+
+From this project's root: `flutter pub get`, `flutter analyze`, `flutter test`. Verification on 2026-10-23: analyzer clean, 178 tests passed. Tests and portable-note fixtures are inside this repository; no shared parent or cloud checkout is needed. Real SQLite tests prove old active sessions cannot enable transport and existing notes/snapshots/originals survive. Reader, annotation, export, capture, audio bridge and widget regressions remain covered. Native Android/iOS builds, actual voices/dictation, share extension provisioning and OS egress/storage acceptance remain separate device checks.
