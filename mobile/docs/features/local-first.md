@@ -17,7 +17,7 @@ Save a link to persist its URL before extraction. The device contacts the origin
 
 Import stores the original bytes and document record in one SQLite transaction before attempting extraction. TXT uses UTF-8; PDF uses the bundled pdfrx engine; EPUB follows the package spine. Scanned PDFs preserve the original but may have no extractable text. DRM/encrypted EPUB is unsupported. Existing notes/highlights never depend on successful extraction. New passage annotations start from selectable extracted text. Documents collects notes by source and supports empty writing drafts, reference-preserving note copies and full-text editing locally; see [annotations](annotations.md). Re-selecting a highlight toggles it off without deleting originals or linked notes.
 
-Settings → Export local data and original files creates a ZIP containing `workspace.json` and `files/<document-id>.bin`. The JSON includes records, source text, metadata, relationships, locators and progress. File IDs link originals to their documents; rename `.bin` to the recorded source extension when opening manually. Export does not contact the backend. Keep exports outside the app before removing the app/device storage. ZIP restore UI is not implemented.
+Settings → Export all local data creates a complete versioned ZIP for the active workspace. Import local backup validates it and opens a separate workspace, retaining the current one for reopening through Settings. Originals, annotations, IDs, checkpoints, preferences and recovery data are preserved. Legacy v1 archives can be imported with their original limited contents. See [local backup](local-backup.md) for contracts and limits.
 
 ## Contracts and implementation
 

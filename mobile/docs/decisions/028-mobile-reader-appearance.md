@@ -1,0 +1,13 @@
+# 028 — Local reader typography and background
+
+Date: 2026-10-28
+
+Reader typography belongs to the current local workspace, independently of the installation's application theme. Reuse SQLite metadata with additive keys `reader_font` (`serif`, `sans`, `mono`), `reader_background` (`system`, `white`, `paper`, `sepia`, `sage`, `night`) and `reader_text_size` (14, 16, 19, 21, 23, 27, 30, 34 logical pixels before OS text scaling). Missing, unknown or invalid values, including non-finite sizes, restore defaults of serif, application theme and 19. No SQLite schema or HTTP contract changes are needed; local backups already retain workspace metadata.
+
+Use one `ReaderAppearancePanel` for workspace Settings and Reader settings. Show font labels in their own face, explicit background names and selected chips, text-size and palette icons, and a live preview. Serialize writes by disabling appearance controls while saving. Commit the preview and notify the active reader only after persistence succeeds. A failed save resets the dropdown's internal selection to the retained value and exposes an inline error; loading failures have Retry. Loading/saving status uses static text so OS/storage latency does not create an indefinitely animated settings screen.
+
+Reuse the existing bundled, licensed Noto Sans font without downloads. Book serif uses Georgia on Apple platforms and the platform `serif` family elsewhere; monospace uses Courier on Apple platforms and `monospace` elsewhere. Platform font metrics and glyph fallback can differ. Register Noto Sans under a reader-specific family to keep the application interface independent.
+
+Apply appearance to extracted text in scrolling, page turning, speed and guided reading, including document headings and pagination measurements. Fixed light palettes use light reader controls even when the application is dark; Night uses dark controls. App theme follows the existing installation preference. Body text/background pairs meet contrast ratio 4.5:1 in unit tests. Repagination uses the existing approximate passage/fraction checkpoint; changing typography never changes source strings or annotation locators. Original PDF pages retain their native layout and colors.
+
+Tests cover real SQLite reopen, malformed settings, retained document data and clean outbox/dirty state, contrast, narrow screens with enlarged system text, failed writes, immediate font/background changes, shared Settings values, reopening all reading modes and zero backend requests. Native Android/iOS font resolution, glyph coverage, selection, OS text scaling and comfort still require real-device acceptance. No remote fonts, backend, AI, billing, telemetry, external project paths or new package dependencies are introduced.

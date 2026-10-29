@@ -113,7 +113,9 @@ void main() {
         final finder = find.byType(SelectableText).hitTestable().first;
         final selectable = tester.widget<SelectableText>(finder);
         final shown = selectable.data!;
-        final start = shown.indexOf('international');
+        const selected = 'inter\u00adna-\ntional';
+        expect(shown, raw);
+        final start = shown.indexOf(selected);
         final editableFinder = find.descendant(
           of: finder,
           matching: find.byType(EditableText),
@@ -126,7 +128,7 @@ void main() {
             text: shown,
             selection: TextSelection(
               baseOffset: start,
-              extentOffset: start + 13,
+              extentOffset: start + selected.length,
             ),
           ),
           SelectionChangedCause.longPress,
@@ -169,7 +171,7 @@ void main() {
         expect(
           marked.textSpan!.children!
               .whereType<TextSpan>()
-              .singleWhere((s) => s.text == 'international')
+              .singleWhere((s) => s.text == selected)
               .style
               ?.backgroundColor,
           isNull,

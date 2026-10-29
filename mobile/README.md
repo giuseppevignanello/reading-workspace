@@ -14,9 +14,11 @@ Keep the package/bundle identity and signing identity when updating an installed
 
 The app reads and annotates local PDF/EPUB/TXT sources, captures articles directly from their original websites, organizes notes and collections, and exports workspace data/originals. Local audio uses installed offline platform capabilities. Importing links requires the source website; there are no backend, AI, telemetry or billing calls.
 
-Startup reopens the previous active SQLite workspace, forces local mode and cancels old background sync tasks. Account metadata is retained solely to find previous local caches. Files, annotations, stable identities, checkpoints, outbox and interrupted migration snapshots are preserved. Cloud settings, login, purchases and account deletion are removed from the UI. The old API adapter always rejects transport, even if a stored entitlement or flag says cloud is enabled.
+Reader appearance is saved locally across books: three fonts, eight text sizes and six background choices, with a preview and shared controls in Settings and Reader settings. Original PDF pages keep their own appearance. See [reader settings](docs/features/reading.md).
 
-A future integration must supply an explicit API adapter and account/entitlement flow, retain local originals and annotations, and activate synchronization only after complete acknowledgement. No feature flag enables it in this release.
+Startup reopens the previous local SQLite workspace, including existing installations' retained data. Settings contains local reading preferences, **Export all local data**, **Import local backup**, and **Open a previous local workspace**. No account, upgrade or synchronization screen is exposed.
+
+Backups include the active workspace's saved records, originals, annotations, stable identities, positions, recovery data, theme/audio preferences and pending shared links. Import opens a separate local workspace and preserves the previous one. Older v1 ZIP exports are supported with the data they originally contained. ZIPs are readable, limited to 256 MiB, and contain saved state only. See [local backup](docs/features/local-backup.md) for the format, checks and limitations. Previously retained workspaces can be exported separately.
 
 Android requires the platform SDK matching `android/app/build.gradle.kts`. iOS requires Xcode, signing and the app group for Runner/ShareExtension. `configure-ios-share.rb` resolves its own project directory. Native signing, real-device speech/share behavior and store acceptance must be checked separately.
 

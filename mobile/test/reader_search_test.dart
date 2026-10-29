@@ -35,7 +35,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(430, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final body =
-          '${'Earlier lines of this paragraph. ' * 180}😀 inter\u00adna-\ntional target ${'Following text. ' * 35}';
+          '${'Earlier lines of this paragraph. ' * 180}😀 international target\n    Indented continuation ${'Following text. ' * 35}';
       final document = <String, dynamic>{
         'id': -1,
         'title': 'Search source',

@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
+import 'local_backup.dart';
+
 import 'package:uuid/uuid.dart';
 
 import 'package:sqflite/sqflite.dart';
@@ -282,31 +283,12 @@ class LocalStore {
     return uuid;
   }
 
-  Future<Uint8List> exportArchive() async {
-    final archive = Archive();
-    final payload = <String, dynamic>{
-      'format': 'reading-workspace-local-v1',
-      'exported_at': DateTime.now().toUtc().toIso8601String(),
-      'workspace_id': await workspaceId(),
-    };
-    for (final entity in [
-      'documents',
-      'notes',
-      'highlights',
-      'reading_progress',
-      'collections',
-      'tags',
-    ]) {
-      payload[entity] = await all(entity);
-    }
-    for (final row in await db.query('files')) {
-      final bytes = row['bytes'] as Uint8List;
-      archive.addFile(
-        ArchiveFile('files/${row['document_id']}.bin', bytes.length, bytes),
-      );
-    }
-    final json = utf8.encode(jsonEncode(payload));
-    archive.addFile(ArchiveFile('workspace.json', json.length, json));
-    return Uint8List.fromList(ZipEncoder().encode(archive));
-  }
+  Future<Uint8List> exportArchive({
+    Map<String, String> preferences = const {},
+    List<String> pendingShares = const [],
+  }) => LocalBackup.export(
+    this,
+    preferences: preferences,
+    pendingShares: pendingShares,
+  );
 }

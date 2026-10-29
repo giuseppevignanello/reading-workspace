@@ -16,4 +16,4 @@ Repository tests use real SQLite with a throwing backend client, preload an acti
 
 ## Limitations
 
-No cloud import/sync, store purchase or account management exists in the mobile UI. Old account databases remain on disk; automatic merging of multiple old caches and a ZIP restore UI remain deferred. Native-platform and OS speech/egress acceptance require real-device tests. Device encryption is a platform responsibility; there is no end-to-end encryption claim.
+No cloud import/sync, store purchase or account management exists in the mobile UI. Old account databases remain on disk; automatic merging of multiple old caches remains deferred. ZIP import now opens a separate workspace and preserves previous workspaces; see [local backup](features/local-backup.md). Native-platform and OS speech/egress acceptance require real-device tests. Device encryption is a platform responsibility; there is no end-to-end encryption claim.

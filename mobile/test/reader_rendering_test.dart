@@ -187,9 +187,10 @@ void main() {
       final text = tester.widget<SelectableText>(
         find.byType(SelectableText).first,
       );
-      final start = text.data!.indexOf('international');
+      const selected = 'inter\u00adna-\ntional';
+      final start = text.data!.indexOf(selected);
       text.onSelectionChanged!(
-        TextSelection(baseOffset: start, extentOffset: start + 13),
+        TextSelection(baseOffset: start, extentOffset: start + selected.length),
         SelectionChangedCause.longPress,
       );
       await tester.tap(find.byType(FloatingActionButton));
@@ -326,10 +327,11 @@ void main() {
           .first;
       final selectable = tester.widget<SelectableText>(selectableFinder);
       expect(selectable.data!.length, lessThan(raw.length));
-      final start = selectable.data!.indexOf('international');
+      const selected = 'inter\u00adna-\ntional';
+      final start = selectable.data!.indexOf(selected);
       expect(start, greaterThanOrEqualTo(0));
       selectable.onSelectionChanged!(
-        TextSelection(baseOffset: start, extentOffset: start + 13),
+        TextSelection(baseOffset: start, extentOffset: start + selected.length),
         SelectionChangedCause.longPress,
       );
       await tester.tap(find.byType(FloatingActionButton));
@@ -708,7 +710,7 @@ void main() {
   );
 
   testWidgets(
-    'reflowed selections retain exact source quotation and offsets in new notes',
+    'literal selections retain source formatting and Unicode offsets in new notes',
     (tester) async {
       const raw = '😀 inter\u00adna-\r\ntional\ntext';
       final document = <String, dynamic>{
@@ -741,9 +743,9 @@ void main() {
       final passage = tester.widget<SelectableText>(
         find.byType(SelectableText),
       );
-      expect(passage.data, '😀 international text');
+      expect(passage.data, raw);
       passage.onSelectionChanged!(
-        const TextSelection(baseOffset: 3, extentOffset: 16),
+        const TextSelection(baseOffset: 3, extentOffset: 20),
         SelectionChangedCause.longPress,
       );
       await tester.tap(find.byType(FloatingActionButton));
@@ -1143,6 +1145,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip('Reading settings'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(DropdownButtonFormField<double>));
       await tester.tap(find.byType(DropdownButtonFormField<double>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('27').last);

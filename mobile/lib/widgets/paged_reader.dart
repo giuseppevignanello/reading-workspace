@@ -154,12 +154,7 @@ class PagedReaderState extends State<PagedReader> {
       if (end <= _offset) end = text.length;
       final slicePainter =
           TextPainter(
-            text: TextSpan(
-              text: text
-                  .substring(_offset, end)
-                  .replaceFirst(RegExp(r'[\r\n]+$'), ''),
-              style: style,
-            ),
+            text: TextSpan(text: text.substring(_offset, end), style: style),
             textDirection: _direction,
             textScaler: _scaler,
           )..layout(
@@ -171,12 +166,7 @@ class PagedReaderState extends State<PagedReader> {
       final height = slicePainter.height;
       slicePainter.dispose();
       painter.dispose();
-      var visibleEnd = end;
-      while (visibleEnd > _offset &&
-          (text[visibleEnd - 1] == '\n' || text[visibleEnd - 1] == '\r')) {
-        visibleEnd--;
-      }
-      fragments.add(_Fragment(_passage, _offset, visibleEnd));
+      fragments.add(_Fragment(_passage, _offset, end));
       remaining -= height + 16;
       _offset = end;
       if (_offset < text.length) break;

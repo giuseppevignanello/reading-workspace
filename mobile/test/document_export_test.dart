@@ -63,7 +63,7 @@ void main() {
       for (final present in [
         'Note [1]',
         'Highlight [2]',
-        'References',
+        'Reference [1]:',
         'Page 12',
         'Characters 3–14',
         'Quoted text',
@@ -76,6 +76,56 @@ void main() {
       expect(note['body'], 'My thought');
     },
   );
+  test(
+    'each reference follows its note before the next entry in TXT and MD',
+    () {
+      for (final markdown in [false, true]) {
+        final export = project(true);
+        final text = export.text(markdown: markdown);
+        expect(
+          text.indexOf('My thought'),
+          lessThan(text.indexOf('Reference [1]:')),
+        );
+        expect(
+          text.indexOf('Quoted text'),
+          lessThan(text.indexOf('Highlight [2]')),
+        );
+        expect(
+          text.indexOf('Highlight [2]'),
+          lessThan(text.indexOf('Reference [2]:')),
+        );
+        expect(text, isNot(contains('\nReferences\n')));
+        expect(export.sections, hasLength(2));
+        expect(export.sectionReferences.keys, [0, 1]);
+        expect(
+          text,
+          contains(markdown ? '> Reference [1]:' : '  Reference [1]:'),
+        );
+      }
+    },
+  );
+  test('individual notes and missing provenance retain their bodies', () {
+    for (final refs in [false, true]) {
+      final export = DocumentExport.build(
+        document: note,
+        documents: [source],
+        notes: [note],
+        highlights: [],
+        references: refs,
+      );
+      expect(export.sections.single.body, 'My thought');
+      expect(export.sectionReferences.isNotEmpty, refs);
+      final unanchored = DocumentExport.build(
+        document: {'title': 'Unanchored', 'body': 'Keep me'},
+        documents: [],
+        notes: [],
+        highlights: [],
+        references: refs,
+      );
+      expect(unanchored.text(), contains('Keep me'));
+      expect(unanchored.sectionReferences, isEmpty);
+    }
+  });
   test('draft resolves latest attached notes and historical fallbacks', () {
     final draft = <String, dynamic>{
       'title': 'Draft',
@@ -104,6 +154,18 @@ void main() {
     expect(text, contains('Historical thought'));
     expect(text, isNot(contains('Old thought')));
     expect(text, isNot(contains('Highlight only')));
+    expect(
+      text.indexOf('My thought'),
+      lessThan(text.indexOf('Reference [1]:')),
+    );
+    expect(
+      text.indexOf('Reference [1]:'),
+      lessThan(text.indexOf('Historical thought')),
+    );
+    expect(
+      text.indexOf('Historical thought'),
+      lessThan(text.indexOf('Reference [2]:')),
+    );
   });
   test('UTF-8 text/Markdown and escaped Unicode Word output', () async {
     expect(
@@ -116,21 +178,46 @@ void main() {
     );
     final word = ascii.decode(await project(true).bytes('doc'));
     expect(word, startsWith(r'{\rtf1'));
+    expect(word, contains(r'\pard\fs44\b'));
+    expect(word, isNot(contains(r'\\pard')));
+    expect(word, contains(r'\fs18\b0\cf1\li280'));
+    expect(
+      word.indexOf('My thought'),
+      lessThan(word.indexOf('Reference [1]:')),
+    );
+    expect(
+      word.indexOf('Quoted text'),
+      lessThan(word.indexOf('Highlight [2]')),
+    );
+    final escaped = ascii.decode(
+      await DocumentExport('Title', [
+        (
+          heading: 'Note',
+          body:
+              r'Literal \ {text}'
+              '\nSecond line',
+        ),
+      ]).bytes('doc'),
+    );
+    expect(escaped, contains(r'Literal \\ \{text\}\line Second line'));
     expect(word, contains(r'\u232?'));
     expect(word, contains(r'\u-10179?\u-8704?'));
   });
-  test(
-    'offline PDF supports accents and long notes with multiple pages',
-    () async {
-      final export = DocumentExport('Città e perché', [
+  test('offline PDF supports accents and long notes with multiple pages', () async {
+    final export = DocumentExport(
+      'Città e perché',
+      [
         (
           heading: 'Notes',
           body: List.filled(100, 'A long paragraph è. ' * 30).join('\n'),
         ),
-      ]);
-      final bytes = await export.bytes('pdf');
-      expect(ascii.decode(bytes.take(5).toList()), '%PDF-');
-      expect(bytes.length, greaterThan(5000));
-    },
-  );
+      ],
+      sectionReferences: {
+        0: 'Reference [1]: Source — Page 12\nQuotation: ${'Long quotation è. ' * 800}',
+      },
+    );
+    final bytes = await export.bytes('pdf');
+    expect(ascii.decode(bytes.take(5).toList()), '%PDF-');
+    expect(bytes.length, greaterThan(5000));
+  });
 }

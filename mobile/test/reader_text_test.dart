@@ -2,6 +2,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/widgets/reader_text.dart';
 
 void main() {
+  test('literal view preserves whitespace and Unicode source anchors', () {
+    const source = '\n  😀 First  line\r\n\tIndented\n \n    Last  \n';
+    final view = ReaderText(source);
+    expect(view.text, source);
+    expect(view.selection(0, source.length)!.quote, source);
+    final start = source.indexOf('\t');
+    final selection = view.selection(start, source.length)!;
+    expect(selection.start, source.substring(0, start).runes.length);
+    expect(selection.end, source.runes.length);
+    expect(selection.quote, source.substring(start));
+    final filtered = ReaderText(source, omitted: [(start: 0, end: 1)]);
+    expect(filtered.text, source.substring(1));
+    expect(
+      filtered.selection(0, filtered.text.length)!.quote,
+      source.substring(1),
+    );
+  });
+
   test('omitted page lines compose with reflow while source selections retain hidden interior text', () {
     const source =
         '😀 Header\none\nRepeated margin\ninter\u00adnational\nFooter';
@@ -28,6 +46,13 @@ void main() {
       ReaderText(source, omitted: [(start: -1, end: 1)]).text,
       ReaderText(source).text,
     );
+  });
+
+  test('PDF marker removal preserves surrounding formatting and locators', () {
+    const source = '  😀 Etiopi\u0002\r\n    ans  \n';
+    final view = ReaderText(source, pdf: true);
+    expect(view.text, '  😀 Etiopi\r\n    ans  \n');
+    expect(view.selection(0, view.text.length)!.quote, source);
   });
 
   test('PDFium word-division marker vanishes in the reported phrase', () {
@@ -60,7 +85,10 @@ void main() {
       expect(view.selection(3, 12)!.quote, 'Etiopi\u0002ans');
       expect(view.selection(3, 12)!.start, 2);
       expect(ReaderText(source, reflow: true).text, source);
-      expect(ReaderText(source, pdf: true).text, source);
+      expect(
+        ReaderText(source, pdf: true).text,
+        source.replaceAll('\u0002', ''),
+      );
       expect(ReaderText('word\u0002', pdf: true, reflow: true).text, 'word');
     },
   );
@@ -128,8 +156,8 @@ void main() {
     expect(ReaderText('a-\n1\n- list', reflow: true).text, 'a- 1 - list');
   });
 
-  test('soft hyphens are hidden even without physical-line reflow', () {
-    expect(ReaderText('hy\u00adphen\nline').text, 'hyphen\nline');
+  test('literal reading retains discretionary hyphens and line endings', () {
+    expect(ReaderText('hy\u00adphen\nline').text, 'hy\u00adphen\nline');
     expect(ReaderText('code-\nline').text, 'code-\nline');
   });
 

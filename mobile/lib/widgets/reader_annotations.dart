@@ -14,6 +14,9 @@ class ReaderAnnotations extends StatelessWidget {
   final SelectableText selectable;
   final List<ReaderAnnotation> annotations;
   final SourceTextRange? searchRange;
+  final SourceTextRange? focusRange;
+  static const focusLight = Color(0xffb3e5fc);
+  static const focusDark = Color(0xff075985);
   final void Function(Map<String, dynamic>) onOpenNote;
 
   const ReaderAnnotations({
@@ -22,6 +25,7 @@ class ReaderAnnotations extends StatelessWidget {
     required this.annotations,
     required this.onOpenNote,
     this.searchRange,
+    this.focusRange,
   });
 
   @override
@@ -38,6 +42,9 @@ class ReaderAnnotations extends StatelessWidget {
       if (searchRange != null) {
         boundaries.addAll([searchRange!.start, searchRange!.end]);
       }
+      if (focusRange != null) {
+        boundaries.addAll([focusRange!.start, focusRange!.end]);
+      }
       final sorted = boundaries.toList()..sort();
       final span = TextSpan(
         children: [
@@ -45,15 +52,27 @@ class ReaderAnnotations extends StatelessWidget {
             TextSpan(
               text: text.substring(sorted[i], sorted[i + 1]),
               style:
-                  annotations.any(
-                        (a) =>
-                            a.note == null &&
-                            a.start < sorted[i + 1] &&
-                            a.end > sorted[i],
-                      ) ||
-                      (searchRange != null &&
-                          searchRange!.start < sorted[i + 1] &&
-                          searchRange!.end > sorted[i])
+                  focusRange != null &&
+                      focusRange!.start < sorted[i + 1] &&
+                      focusRange!.end > sorted[i]
+                  ? TextStyle(
+                      backgroundColor:
+                          Theme.of(context).brightness == Brightness.dark
+                          ? focusDark
+                          : focusLight,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white
+                          : const Color(0xff082f49),
+                    )
+                  : annotations.any(
+                          (a) =>
+                              a.note == null &&
+                              a.start < sorted[i + 1] &&
+                              a.end > sorted[i],
+                        ) ||
+                        (searchRange != null &&
+                            searchRange!.start < sorted[i + 1] &&
+                            searchRange!.end > sorted[i])
                   ? const TextStyle(
                       backgroundColor: Color(0xffffd966),
                       color: Colors.black,
@@ -62,7 +81,8 @@ class ReaderAnnotations extends StatelessWidget {
             ),
         ],
       );
-      final content = annotations.isEmpty && searchRange == null
+      final content =
+          annotations.isEmpty && searchRange == null && focusRange == null
           ? selectable
           : SelectableText.rich(
               span,

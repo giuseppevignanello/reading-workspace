@@ -1,8 +1,8 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../data/document_export.dart';
 import '../data/repository.dart';
+import '../data/save_document_export.dart';
 
 Future<void> exportDocument(
   BuildContext context,
@@ -88,8 +88,8 @@ Future<void> exportDocument(
     final name = projection.title
         .replaceAll(RegExp(r'[^\p{L}\p{N} _-]', unicode: true), '_')
         .trim();
-    await FilePicker.saveFile(
-      dialogTitle: 'Export document',
+    await saveDocumentExport(
+      format: format,
       fileName: '${name.isEmpty ? 'document' : name}.$format',
       bytes: bytes,
     );

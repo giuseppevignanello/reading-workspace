@@ -41,8 +41,8 @@ class ReaderText {
         point++;
       }
       final view = ReaderText(filtered.toString(), reflow: reflow, pdf: pdf);
-      final left = view.text.length - view.text.trimLeft().length;
-      final right = view.text.trimRight().length;
+      final left = reflow ? view.text.length - view.text.trimLeft().length : 0;
+      final right = reflow ? view.text.trimRight().length : view.text.length;
       if (right <= left) return ReaderText._(source, '', [], []);
       return ReaderText._(
         source,
@@ -77,6 +77,22 @@ class ReaderText {
         emit(value, cursor, cursor + value.length);
         cursor += value.length;
       }
+    }
+
+    // Literal reading preserves every source character, including whitespace and
+    // discretionary hyphens. Reflow is an explicit opt-in transformation only.
+    if (!reflow) {
+      var cursor = 0;
+      if (pdf) {
+        // PDFium's synthetic division marker is a control, not source spacing.
+        // Hide it without joining lines or consuming any adjacent whitespace.
+        for (final marker in RegExp(r'\u0002').allMatches(source)) {
+          literal(cursor, marker.start);
+          cursor = marker.end;
+        }
+      }
+      literal(cursor, source.length);
+      return ReaderText._(source, output.toString(), starts, ends);
     }
 
     // PDF text can encode the same printed division using several hyphen

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -77,6 +78,51 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );
   }
+
+  testWidgets(
+    'settings exposes local backup actions without service or account UI',
+    (tester) async {
+      const speechChannel = MethodChannel('reading_workspace/local_speech');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(speechChannel, (_) async => []);
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(speechChannel, null),
+      );
+      await tester.pumpWidget(ReadingApp(repository: repo));
+      await until(
+        tester,
+        () => find.byType(NavigationBar).evaluate().isNotEmpty,
+      );
+      expect(find.byTooltip('Pending operations'), findsNothing);
+      expect(find.byIcon(Icons.sync_problem), findsNothing);
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Export all local data'), findsOneWidget);
+      expect(find.text('Import local backup'), findsOneWidget);
+      expect(find.text('Open a previous local workspace'), findsOneWidget);
+      for (final element in find.byType(Text).evaluate()) {
+        final text = element.widget as Text;
+        expect(
+          text.data ?? '',
+          isNot(
+            matches(
+              RegExp(
+                r'cloud|account|subscription|synchroniz|server|upgrade|sign.?in',
+                caseSensitive: false,
+              ),
+            ),
+          ),
+        );
+      }
+      expect(backendCalls, 0);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pumpAndSettle();
+      await finish(tester);
+    },
+  );
 
   testWidgets(
     'Collections replaces AI and shares local collection creation with Library',

@@ -1,3 +1,6 @@
+import 'data/reader_appearance.dart';
+import 'widgets/reader_appearance_panel.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -24,6 +27,12 @@ import 'audio/dictation_language_setting.dart';
 import 'data/app_appearance.dart';
 import 'data/share_inbox.dart';
 import 'data/store.dart';
+import 'data/local_backup.dart';
+import 'data/save_document_export.dart';
+
+import 'package:sqflite/sqflite.dart' show getDatabasesPath, deleteDatabase;
+import 'package:uuid/uuid.dart';
+
 import 'data/repository.dart';
 import 'data/local_content.dart';
 import 'data/reading_checkpoint.dart';
@@ -42,6 +51,8 @@ import 'widgets/delete_note_dialog.dart';
 import 'widgets/delete_document_dialog.dart';
 import 'widgets/reader_search.dart';
 import 'widgets/paged_reader.dart';
+import 'widgets/speed_reader.dart';
+import 'widgets/guided_reader.dart';
 import 'widgets/workspace_note_editor.dart';
 import 'widgets/note_reference_button.dart';
 import 'widgets/source_notebook_entry.dart';
@@ -220,7 +231,6 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     )) {
       unawaited(prepareCaptured(doc));
     }
-    if (repo!.cloudActive) unawaited(sync());
     if (!incomingShare) {
       final active = await repo!.store.activeReader();
       if (active != null && mounted) {
@@ -531,14 +541,6 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
               tooltip: 'Import PDF, EPUB or text',
             ),
             IconButton(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => Outbox(repo: repo!)),
-              ).then((_) => refresh()),
-              icon: const Icon(Icons.sync_problem),
-              tooltip: 'Pending operations',
-            ),
-            IconButton(
               onPressed: settings,
               icon: const Icon(Icons.settings_outlined),
               tooltip: 'Settings',
@@ -833,6 +835,160 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> exportBackup() => act(() async {
+    final bytes = await repo!.store.exportArchive(
+      preferences: {
+        'app_theme': appAppearance.value == ThemeMode.dark ? 'dark' : 'light',
+        'audio_language': dictationLanguage.value,
+      },
+      pendingShares: shareInbox.pending,
+    );
+    await saveDocumentExport(
+      fileName: 'reading-workspace.zip',
+      format: 'zip',
+      bytes: bytes,
+    );
+  });
+
+  Future<void> importBackup() => act(() async {
+    final result = await FilePicker.pickFile(
+      dialogTitle: 'Import local backup',
+      type: FileType.custom,
+      allowedExtensions: ['zip'],
+    );
+    if (result == null) return;
+    final selectedPath = result.path;
+    if (selectedPath == null) {
+      throw StateError('The selected backup is unavailable.');
+    }
+    final file = File(selectedPath);
+    if (await file.length() > LocalBackup.maxBytes) {
+      throw const FormatException('Backup must be at most 256 MiB.');
+    }
+    final bytes = await file.readAsBytes();
+    final backup = LocalBackup.decode(bytes);
+    if (!mounted) return;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Open this backup?'),
+        content: const Text(
+          'The backup opens as a separate local workspace with its files, notes '
+          'and settings. Your current workspace is kept. You can open it again '
+          'from Settings → Open a previous local workspace.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true) return;
+    final path =
+        '${await getDatabasesPath()}/reading_import_${const Uuid().v4()}.db';
+    final destination = await LocalStore.open(0, databasePath: path);
+    try {
+      await backup.restore(destination);
+      for (final entry in backup.preferences.entries) {
+        await destination.setMeta(
+          'backup_preference:${entry.key}',
+          entry.value,
+        );
+      }
+      await activateWorkspace(destination);
+      for (final url in backup.pendingShares) {
+        await shareInbox.add(url);
+      }
+    } catch (_) {
+      // A failed import never changes the active workspace or its original files.
+      if (repo!.store != destination) {
+        await destination.db.close();
+        await deleteDatabase(path);
+      }
+      rethrow;
+    }
+  });
+
+  Future<void> activateWorkspace(LocalStore destination) async {
+    await NativeSpeech.stopAll();
+    final previous = repo!.store;
+    await previous.setMeta(
+      'backup_preference:app_theme',
+      appAppearance.value == ThemeMode.dark ? 'dark' : 'light',
+    );
+    await previous.setMeta(
+      'backup_preference:audio_language',
+      dictationLanguage.value,
+    );
+    final history = List<String>.from(
+      jsonDecode(await secure.read(key: 'local_workspace_history') ?? '[]'),
+    );
+    for (final path in [previous.db.path, destination.db.path]) {
+      if (!history.contains(path)) history.add(path);
+    }
+    await secure.write(
+      key: 'local_workspace_history',
+      value: jsonEncode(history),
+    );
+    final next = WorkspaceRepository(api, destination, content: localContent());
+    await next.restoreMode();
+    await secure.write(key: 'active_database', value: destination.db.path);
+    repo = next;
+    try {
+      final theme = await destination.meta('backup_preference:app_theme');
+      final language = await destination.meta(
+        'backup_preference:audio_language',
+      );
+      if (theme != null &&
+          (appAppearance.value == ThemeMode.dark) != (theme == 'dark')) {
+        await appAppearance.toggle();
+      }
+      if (language != null) await dictationLanguage.choose(language);
+    } finally {
+      searchResults = [];
+      filter = 'all';
+      await refresh();
+    }
+    // Retain the old connection while any existing article extraction completes.
+  }
+
+  Future<void> previousWorkspaces() => act(() async {
+    final paths = List<String>.from(
+      jsonDecode(await secure.read(key: 'local_workspace_history') ?? '[]'),
+    ).where((path) => path != repo!.store.db.path).toList();
+    if (!mounted) return;
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Previous local workspaces'),
+        children: [
+          if (paths.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('No previous workspaces.'),
+            ),
+          for (var i = 0; i < paths.length; i++)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, paths[i]),
+              child: Text('Local workspace ${i + 1}'),
+            ),
+        ],
+      ),
+    );
+    if (selected != null) {
+      if (!await File(selected).exists()) {
+        throw StateError('This local workspace is no longer available.');
+      }
+      await activateWorkspace(await LocalStore.open(0, databasePath: selected));
+    }
+  });
+
   Future<void> settings() async {
     try {
       await dictationLanguage.load();
@@ -855,6 +1011,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                   valueListenable: appAppearance,
                   builder: (context, mode, _) => SwitchListTile(
                     title: const Text('Dark theme'),
+                    secondary: const Icon(Icons.dark_mode_outlined),
                     value: mode == ThemeMode.dark,
                     onChanged: (_) async {
                       try {
@@ -870,25 +1027,39 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                   ),
                 ),
                 DictationLanguageSetting(preferences: dictationLanguage),
+                ReaderAppearancePanel(store: repo!.store),
                 ReadingPreferencesPanel(store: repo!.store),
                 const Divider(height: 32),
-                Text(
-                  'Free · local only',
-                  style: Theme.of(ctx).textTheme.titleLarge,
-                ),
+                Text('Local data', style: Theme.of(ctx).textTheme.titleLarge),
                 const Text(
-                  'Your reading, files and notes are stored on this device. No account is needed.',
+                  'Your reading, files and notes are stored on this device.',
                 ),
                 TextButton(
-                  onPressed: () async {
-                    final bytes = await repo!.store.exportArchive();
-                    await FilePicker.saveFile(
-                      dialogTitle: 'Export local workspace',
-                      fileName: 'reading-workspace.zip',
-                      bytes: bytes,
-                    );
-                  },
-                  child: const Text('Export local data and original files'),
+                  onPressed: busy
+                      ? null
+                      : () {
+                          Navigator.pop(ctx);
+                          exportBackup();
+                        },
+                  child: const Text('Export all local data'),
+                ),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () {
+                          Navigator.pop(ctx);
+                          importBackup();
+                        },
+                  child: const Text('Import local backup'),
+                ),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () {
+                          Navigator.pop(ctx);
+                          previousWorkspaces();
+                        },
+                  child: const Text('Open a previous local workspace'),
                 ),
               ],
             ),
@@ -897,86 +1068,6 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       ),
     );
   }
-}
-
-class Outbox extends StatefulWidget {
-  final WorkspaceRepository repo;
-  const Outbox({super.key, required this.repo});
-  @override
-  State<Outbox> createState() => _OutboxState();
-}
-
-class _OutboxState extends State<Outbox> {
-  List<Map<String, dynamic>> operations = [];
-  @override
-  void initState() {
-    super.initState();
-    load();
-  }
-
-  Future<void> load() async {
-    final ops = await widget.repo.store.pending();
-    if (mounted) setState(() => operations = ops);
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Pending operations'),
-      actions: [
-        IconButton(
-          onPressed: () async {
-            await widget.repo.sync();
-            await load();
-          },
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
-    ),
-    body: ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const Text(
-          'Saved locally. Failed requests are retained until synchronization succeeds. Conflicting edits require your review.',
-        ),
-        ...operations.map(
-          (op) => Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(op['type']),
-                  if (op['error'] != null) Text(op['error']),
-                  if (op['current'] != null) ...[
-                    const Text('Your pending edit:'),
-                    SelectableText(op['payload']),
-                    const Text('Latest server version:'),
-                    SelectableText(op['current']),
-                    TextButton(
-                      onPressed: () async {
-                        await widget.repo.resolveConflict(op);
-                        await widget.repo.sync();
-                        await load();
-                      },
-                      child: const Text(
-                        'Apply my edit over the latest version',
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (operations.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(40),
-            child: Text('Everything is synchronized.'),
-          ),
-      ],
-    ),
-  );
 }
 
 class SourceReader extends StatefulWidget {
@@ -1010,7 +1101,20 @@ class _SourceReaderState extends State<SourceReader>
   String? listeningPassage;
   int? listeningOffset;
   SpeechChunk? spokenChunk;
-  bool pageMode = false;
+  String readerMode = 'scroll';
+  bool get pageMode => readerMode == 'pages';
+  bool get speedMode => readerMode == 'speed';
+  bool get guidedMode => readerMode == 'guided';
+  int guidedWpm = 300;
+  bool guidedLines = false;
+  final guidedKey = GlobalKey<GuidedReaderState>();
+  void pauseVisualReading() {
+    speedKey.currentState?.pause();
+    guidedKey.currentState?.pause();
+  }
+
+  int speedWpm = 300;
+  final speedKey = GlobalKey<SpeedReaderState>();
   double readingFraction = 0;
   final pagedKey = GlobalKey<PagedReaderState>();
   final searchTargetKey = GlobalKey();
@@ -1041,8 +1145,10 @@ class _SourceReaderState extends State<SourceReader>
   Map<String, dynamic>? noteLocator, editingNote, selectedLocator;
   String? selectedQuote;
   bool noteSaving = false;
-  double size = 19;
-  bool get dark => appAppearance.value == ThemeMode.dark;
+  ReaderAppearance readerAppearance = const ReaderAppearance();
+  double get size => readerAppearance.size;
+  bool get appDark => appAppearance.value == ThemeMode.dark;
+  bool get dark => readerAppearance.isDark(appDark);
   bool busy = false;
   String? error;
   Uint8List? pdf;
@@ -1088,11 +1194,26 @@ class _SourceReaderState extends State<SourceReader>
 
   Future<void> load({bool restorePosition = false}) async {
     if (restorePosition) {
+      final appearance = await ReaderAppearance.load(widget.repo.store);
       final mode = await widget.repo.store.meta('reader_mode');
+      final savedSpeed = int.tryParse(
+        await widget.repo.store.meta('reader_speed_wpm') ?? '',
+      );
+      final savedGuidedSpeed = int.tryParse(
+        await widget.repo.store.meta('reader_guided_wpm') ?? '',
+      );
+      final savedGuidedLines =
+          await widget.repo.store.meta('reader_guided_unit') == 'lines';
       final preferences = await ReadingPreferences.load(widget.repo.store);
       if (mounted) {
         setState(() {
-          pageMode = mode == 'pages';
+          readerAppearance = appearance;
+          readerMode = ['pages', 'speed', 'guided'].contains(mode)
+              ? mode!
+              : 'scroll';
+          speedWpm = (savedSpeed ?? 300).clamp(100, 1000);
+          guidedWpm = (savedGuidedSpeed ?? 300).clamp(100, 1000);
+          guidedLines = savedGuidedLines;
           searchTarget = null;
           if (readingPreferences.hideHeaders != preferences.hideHeaders ||
               readingPreferences.hideFooters != preferences.hideFooters) {
@@ -1164,6 +1285,8 @@ class _SourceReaderState extends State<SourceReader>
               .firstOrNull;
           final box = viewportKey.currentContext?.findRenderObject();
           if (!pageMode &&
+              !speedMode &&
+              !guidedMode &&
               fraction > 0 &&
               position != null &&
               box is RenderBox &&
@@ -1218,6 +1341,22 @@ class _SourceReaderState extends State<SourceReader>
   void jump(String id, {double fraction = 0}) {
     final index = passageIndices[id];
     if (index == null) return;
+    if (guidedMode) {
+      selectedQuote = null;
+      selectedLocator = null;
+      activePassage = id;
+      readingFraction = fraction;
+      guidedKey.currentState?.jumpToPassage(id, fraction: fraction);
+      return;
+    }
+    if (speedMode) {
+      selectedQuote = null;
+      selectedLocator = null;
+      activePassage = id;
+      readingFraction = fraction;
+      speedKey.currentState?.jumpToPassage(id, fraction: fraction);
+      return;
+    }
     if (pageMode) {
       selectedQuote = null;
       selectedLocator = null;
@@ -1234,7 +1373,7 @@ class _SourceReaderState extends State<SourceReader>
   }
 
   void trackPassage() {
-    if (!mounted || pageMode) return;
+    if (!mounted || pageMode || speedMode || guidedMode) return;
     int? first;
     for (final position in itemPositions.itemPositions.value) {
       if (position.index < 1 ||
@@ -1274,6 +1413,8 @@ class _SourceReaderState extends State<SourceReader>
     };
     final ids = pageMode
         ? pagedKey.currentState?.visiblePassageIds ?? fallback
+        : speedMode || guidedMode
+        ? fallback
         : {...fallback, ...visibleIds};
     return notes
         .where(
@@ -1285,6 +1426,7 @@ class _SourceReaderState extends State<SourceReader>
   }
 
   Future<void> speakNote({String? quote, Map<String, dynamic>? locator}) async {
+    pauseVisualReading();
     if (capturingVoiceNote) return;
     setState(() {
       noteActionsExpanded = false;
@@ -1416,6 +1558,7 @@ class _SourceReaderState extends State<SourceReader>
   }
 
   void openNotes() {
+    pauseVisualReading();
     noteActionsExpanded = false;
     keepBuffer();
     editingNote = null;
@@ -1473,6 +1616,7 @@ class _SourceReaderState extends State<SourceReader>
   }
 
   Future<void> editSourceNote(Map<String, dynamic> n) async {
+    pauseVisualReading();
     keepBuffer();
     setState(() {
       editingNote = n;
@@ -1765,6 +1909,7 @@ class _SourceReaderState extends State<SourceReader>
 
   ReaderText passageDisplay(Map<String, dynamic> p) => ReaderText(
     p['text'] as String,
+    pdf: doc['type'] == 'pdf',
     omitted:
         pageMargins?.omitted(
           p['id'] as String,
@@ -1772,17 +1917,13 @@ class _SourceReaderState extends State<SourceReader>
           hideFooters: readingPreferences.hideFooters,
         ) ??
         const [],
-    pdf: doc['type'] == 'pdf',
-    reflow:
-        ['pdf', 'text'].contains(doc['type']) &&
-        !['pre', 'code'].contains(p['type']),
   );
 
   TextStyle readerPassageStyle(Map<String, dynamic> p) {
     final heading = RegExp(r'^h[1-6]$').hasMatch('${p['type']}');
     final level = heading ? int.parse(p['type'].substring(1)) : 1;
     return TextStyle(
-      fontFamily: 'Georgia',
+      fontFamily: readerAppearance.font.family,
       fontSize:
           size *
           (heading ? const [1.65, 1.4, 1.2, 1.05, 1.05, 1.05][level - 1] : 1),
@@ -1791,7 +1932,7 @@ class _SourceReaderState extends State<SourceReader>
           ? FontStyle.italic
           : FontStyle.normal,
       height: heading ? 1.3 : 1.75,
-      color: dark ? const Color(0xffe3e8dd) : const Color(0xff3d4639),
+      color: readerAppearance.text(appDark),
     );
   }
 
@@ -1800,6 +1941,7 @@ class _SourceReaderState extends State<SourceReader>
     ReaderText display, {
     int start = 0,
     int? end,
+    SourceTextRange? focusRange,
   }) {
     end ??= display.text.length;
     final id = p['id'] as String;
@@ -1840,6 +1982,7 @@ class _SourceReaderState extends State<SourceReader>
     final selectable = SelectableText(
       display.text.substring(start, end),
       onSelectionChanged: (selection, cause) {
+        if (guidedMode && cause != null) pauseVisualReading();
         if (!selection.isValid || selection.isCollapsed) {
           selectedQuote = null;
           selectedLocator = null;
@@ -1964,12 +2107,14 @@ class _SourceReaderState extends State<SourceReader>
         selectable: selectable,
         annotations: annotations,
         searchRange: selected ? (start: from, end: to) : null,
+        focusRange: focusRange,
         onOpenNote: editSourceNote,
       ),
     );
   }
 
   Future<void> findInText() async {
+    pauseVisualReading();
     final result = await showModalBottomSheet<ReaderOccurrence>(
       context: context,
       isScrollControlled: true,
@@ -1987,7 +2132,7 @@ class _SourceReaderState extends State<SourceReader>
     final display = passageDisplay(p);
     setState(() => searchTarget = result);
     jump(result.passageId, fraction: result.start / display.text.length);
-    if (pageMode) return;
+    if (pageMode || speedMode || guidedMode) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
     final targetContext = searchTargetKey.currentContext;
@@ -2020,6 +2165,7 @@ class _SourceReaderState extends State<SourceReader>
   }
 
   Future<void> readingSettings() async {
+    pauseVisualReading();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -2034,11 +2180,28 @@ class _SourceReaderState extends State<SourceReader>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Reader settings'),
+                  Row(
+                    children: [
+                      const Icon(Icons.tune),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Reader settings',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close reader settings',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ],
+                  ),
                   ValueListenableBuilder<ThemeMode>(
                     valueListenable: appAppearance,
                     builder: (context, mode, _) => SwitchListTile(
                       title: const Text('Dark theme'),
+                      secondary: const Icon(Icons.dark_mode_outlined),
                       value: mode == ThemeMode.dark,
                       onChanged: (_) async {
                         try {
@@ -2051,26 +2214,60 @@ class _SourceReaderState extends State<SourceReader>
                       },
                     ),
                   ),
+                  const ListTile(
+                    leading: Icon(Icons.chrome_reader_mode_outlined),
+                    title: Text('Reading mode'),
+                  ),
+                  SwitchListTile(
+                    title: const Text('Vertical scrolling'),
+                    secondary: const Icon(Icons.swap_vert),
+                    value: readerMode == 'scroll',
+                    onChanged: (v) async {
+                      if (!v) return;
+                      Navigator.pop(context);
+                      await changeReadingMode('scroll');
+                    },
+                  ),
                   SwitchListTile(
                     title: const Text('Page turning'),
+                    secondary: const Icon(Icons.auto_stories_outlined),
                     value: pageMode,
                     onChanged: (v) async {
                       Navigator.pop(context);
-                      await changeReadingMode(v);
+                      await changeReadingMode(v ? 'pages' : 'scroll');
                     },
                   ),
-                  DropdownButtonFormField<double>(
-                    initialValue: size,
-                    decoration: const InputDecoration(labelText: 'Text size'),
-                    items: [16.0, 19.0, 23.0, 27.0]
-                        .map(
-                          (v) => DropdownMenuItem(
-                            value: v,
-                            child: Text('${v.toInt()}'),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) => setState(() => size = v!),
+                  SwitchListTile(
+                    title: const Text('Speed reading'),
+                    secondary: const Icon(Icons.speed),
+                    subtitle: const Text(
+                      'One word at a time · adjustable speed',
+                    ),
+                    value: speedMode,
+                    onChanged: (v) async {
+                      Navigator.pop(context);
+                      await changeReadingMode(v ? 'speed' : 'scroll');
+                    },
+                  ),
+                  SwitchListTile(
+                    title: const Text('Guided reading'),
+                    secondary: const Icon(Icons.highlight_alt),
+                    subtitle: const Text(
+                      'Follow highlighted sentences or lines',
+                    ),
+                    value: guidedMode,
+                    onChanged: (v) async {
+                      Navigator.pop(context);
+                      await changeReadingMode(v ? 'guided' : 'scroll');
+                    },
+                  ),
+                  ReaderAppearancePanel(
+                    store: widget.repo.store,
+                    onChanged: (value) => setState(() {
+                      selectedQuote = null;
+                      selectedLocator = null;
+                      readerAppearance = value;
+                    }),
                   ),
                   ListTile(
                     title: const Text('Find in text'),
@@ -2139,11 +2336,13 @@ class _SourceReaderState extends State<SourceReader>
       ),
     );
     try {
+      final appearance = await ReaderAppearance.load(widget.repo.store);
       final preferences = await ReadingPreferences.load(widget.repo.store);
       if (!mounted) return;
       selectedQuote = null;
       selectedLocator = null;
       setState(() {
+        readerAppearance = appearance;
         searchTarget = null;
         if (readingPreferences.hideHeaders != preferences.hideHeaders ||
             readingPreferences.hideFooters != preferences.hideFooters) {
@@ -2162,20 +2361,27 @@ class _SourceReaderState extends State<SourceReader>
     }
   }
 
-  Future<void> changeReadingMode(bool pages) async {
-    if (pageMode == pages) return;
+  Future<void> changeReadingMode(String mode) async {
+    if (readerMode == mode) return;
+    pauseVisualReading();
     final target = activePassage;
     final fraction = readingFraction;
     selectedQuote = null;
     selectedLocator = null;
     final wasReady = positionReady;
     positionReady = false;
-    setState(() => pageMode = pages);
+    setState(() {
+      readerMode = mode;
+      if (mode == 'speed' || mode == 'guided') {
+        listening = false;
+        spokenChunk = null;
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       if (target != null) {
         jump(target, fraction: fraction);
-        if (!pages && fraction > 0) {
+        if (mode == 'scroll' && fraction > 0) {
           await WidgetsBinding.instance.endOfFrame;
           if (!mounted) return;
           final position = itemPositions.itemPositions.value
@@ -2195,13 +2401,10 @@ class _SourceReaderState extends State<SourceReader>
       }
       if (!mounted) return;
       positionReady = wasReady;
-      if (!pages) trackPassage();
+      if (mode == 'scroll') trackPassage();
     });
     try {
-      await widget.repo.store.setMeta(
-        'reader_mode',
-        pages ? 'pages' : 'scroll',
-      );
+      await widget.repo.store.setMeta('reader_mode', mode);
     } catch (e) {
       if (mounted) setState(() => error = 'Could not save reading mode: $e');
     }
@@ -2212,7 +2415,9 @@ class _SourceReaderState extends State<SourceReader>
     valueListenable: appAppearance,
     builder: (context, mode, _) => Theme(
       data: workspaceTheme(
-        mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+        readerAppearance.isDark(mode == ThemeMode.dark)
+            ? Brightness.dark
+            : Brightness.light,
       ),
       child: Builder(builder: buildReader),
     ),
@@ -2234,6 +2439,7 @@ class _SourceReaderState extends State<SourceReader>
       endDrawer: noteDrawer(),
       endDrawerEnableOpenDragGesture: !pageMode,
       onEndDrawerChanged: (open) {
+        if (open) pauseVisualReading();
         if (!open) unawaited(widget.repo.sync());
       },
       floatingActionButton: PopScope(
@@ -2276,9 +2482,12 @@ class _SourceReaderState extends State<SourceReader>
                     : 'Notes here (${positionNotes.length}) or add note',
                 onPressed: passages.isEmpty || capturingVoiceNote
                     ? null
-                    : () => setState(() {
-                        noteActionsExpanded = !noteActionsExpanded;
-                      }),
+                    : () {
+                        pauseVisualReading();
+                        setState(() {
+                          noteActionsExpanded = !noteActionsExpanded;
+                        });
+                      },
                 child: Icon(
                   noteActionsExpanded ? Icons.close : Icons.edit_note,
                 ),
@@ -2364,25 +2573,31 @@ class _SourceReaderState extends State<SourceReader>
                 ),
               ),
             ),
-      backgroundColor: dark ? const Color(0xff253229) : const Color(0xfffaf8f1),
+      backgroundColor: readerAppearance.surface(appDark),
       appBar: AppBar(
         title: Text(doc['title'], maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
             tooltip: 'Export document',
             icon: const Icon(Icons.file_download_outlined),
-            onPressed: () => exportDocument(context, widget.repo, doc),
+            onPressed: () {
+              pauseVisualReading();
+              exportDocument(context, widget.repo, doc);
+            },
           ),
           IconButton(
             tooltip: SpeechCopy().text('listen'),
             icon: const Icon(Icons.headphones_outlined),
-            onPressed: () => setState(() {
-              listening = !listening;
-              spokenChunk = null;
-              listeningPassage =
-                  selectedLocator?['passage_id'] ?? activePassage;
-              listeningOffset = selectedLocator?['start'];
-            }),
+            onPressed: () {
+              pauseVisualReading();
+              setState(() {
+                listening = !listening;
+                spokenChunk = null;
+                listeningPassage =
+                    selectedLocator?['passage_id'] ?? activePassage;
+                listeningOffset = selectedLocator?['start'];
+              });
+            },
           ),
           IconButton(
             onPressed: readingSettings,
@@ -2391,7 +2606,121 @@ class _SourceReaderState extends State<SourceReader>
           ),
         ],
       ),
-      body: pageMode && passages.isNotEmpty
+      body: guidedMode
+          ? Column(
+              children: [
+                if (error != null)
+                  Text(error!, style: const TextStyle(color: Colors.red)),
+                Expanded(
+                  child: GuidedReader(
+                    key: guidedKey,
+                    passages: passages,
+                    display: passageDisplay,
+                    style: readerPassageStyle,
+                    textBuilder: (p, display, range) =>
+                        passageText(p, display, focusRange: range),
+                    displayRevision: Object.hash(
+                      readingPreferences.hideHeaders,
+                      readingPreferences.hideFooters,
+                    ),
+                    initialPassage: activePassage,
+                    initialFraction: readingFraction,
+                    wordsPerMinute: guidedWpm,
+                    lines: guidedLines,
+                    onPlay: () {
+                      if (listening) {
+                        setState(() {
+                          listening = false;
+                          spokenChunk = null;
+                        });
+                      }
+                    },
+                    onPosition: (id, fraction) {
+                      activePassage = id;
+                      readingFraction = fraction;
+                      if (positionReady) checkpoint.update(id, fraction);
+                    },
+                    onSpeed: (value) async {
+                      setState(() => guidedWpm = value);
+                      try {
+                        await widget.repo.store.setMeta(
+                          'reader_guided_wpm',
+                          '$value',
+                        );
+                      } catch (e) {
+                        if (mounted) {
+                          setState(
+                            () => error =
+                                'Could not save guided reading speed: $e',
+                          );
+                        }
+                      }
+                    },
+                    onLines: (value) async {
+                      setState(() => guidedLines = value);
+                      try {
+                        await widget.repo.store.setMeta(
+                          'reader_guided_unit',
+                          value ? 'lines' : 'sentences',
+                        );
+                      } catch (e) {
+                        if (mounted) {
+                          setState(
+                            () => error =
+                                'Could not save guided reading mode: $e',
+                          );
+                        }
+                      }
+                    },
+                  ),
+                ),
+              ],
+            )
+          : speedMode
+          ? Column(
+              children: [
+                if (error != null)
+                  Text(error!, style: const TextStyle(color: Colors.red)),
+                Expanded(
+                  child: SpeedReader(
+                    key: speedKey,
+                    passages: passages,
+                    display: passageDisplay,
+                    displayRevision: Object.hash(
+                      readingPreferences.hideHeaders,
+                      readingPreferences.hideFooters,
+                    ),
+                    initialPassage: activePassage,
+                    initialFraction: readingFraction,
+                    textSize: size,
+                    fontFamily: readerAppearance.font.family,
+                    textColor: readerAppearance.text(appDark),
+                    wordsPerMinute: speedWpm,
+                    onPosition: (id, fraction) {
+                      activePassage = id;
+                      readingFraction = fraction;
+                      if (positionReady) checkpoint.update(id, fraction);
+                    },
+                    onSpeed: (value) async {
+                      setState(() => speedWpm = value);
+                      try {
+                        await widget.repo.store.setMeta(
+                          'reader_speed_wpm',
+                          '$value',
+                        );
+                      } catch (e) {
+                        if (mounted) {
+                          setState(
+                            () => error = 'Could not save reading speed: $e',
+                          );
+                        }
+                      }
+                    },
+                  ),
+                ),
+              ],
+            )
+          : pageMode && passages.isNotEmpty
           ? Column(
               children: [
                 ValueListenableBuilder<String?>(
@@ -2492,7 +2821,7 @@ class _SourceReaderState extends State<SourceReader>
                             child: Text(
                               doc['title'],
                               style: TextStyle(
-                                fontFamily: 'Georgia',
+                                fontFamily: readerAppearance.font.family,
                                 fontSize: size * 1.85,
                                 height: 1.2,
                                 fontWeight: FontWeight.w700,

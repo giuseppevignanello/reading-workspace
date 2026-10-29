@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
+import 'package:html/dom.dart' as html_dom;
 import 'package:html/parser.dart' as html;
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as paths;
@@ -142,7 +143,7 @@ class LocalContent {
     final passages = <Map<String, dynamic>>[];
     final pendingImages = <Map<String, dynamic>>[];
     for (final node in dom.querySelectorAll(
-      'h1,h2,h3,h4,p,li,blockquote,img',
+      'h1,h2,h3,h4,p,li,blockquote,pre,img',
     )) {
       if (node.localName == 'img') {
         final raw = node.attributes['data-src'] ?? node.attributes['src'];
@@ -173,8 +174,23 @@ class LocalContent {
           node.parent?.localName == 'blockquote') {
         continue;
       }
-      final text = node.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-      if (text.isEmpty) continue;
+      // HTML collapses ordinary whitespace, but explicit line breaks and
+      // preformatted blocks carry source formatting (also used by EPUB).
+      String inlineText(html_dom.Node child) {
+        if (child is html_dom.Text) {
+          return child.data.replaceAll(RegExp(r'[ \t\r\n\f]+'), ' ');
+        }
+        if (child is html_dom.Element && child.localName == 'br') return '\n';
+        return child.nodes.map(inlineText).join();
+      }
+
+      final text = node.localName == 'pre'
+          ? node.text
+          : inlineText(node)
+                .replaceAll(RegExp(r' +'), ' ')
+                .replaceAll(RegExp(r' *\n *'), '\n')
+                .replaceAll(RegExp(r'^ +| +$'), '');
+      if (text.trim().isEmpty) continue;
       final links = <Map<String, String>>[];
       for (final anchor in node.querySelectorAll('a[href]')) {
         final uri = resolveUrl(anchor.attributes['href']!, baseUri);
@@ -311,19 +327,31 @@ class LocalContent {
     final extension = paths.extension(filename).toLowerCase();
     List<Map<String, dynamic>> passages;
     String type;
+    String? originalText;
     String title = paths.basename(filename);
     if (extension == '.txt') {
       type = 'text';
-      final text = utf8.decode(bytes);
+      final text = originalText = utf8.decode(bytes);
       passages = [];
-      for (final paragraph in text.split(RegExp(r'\n\s*\n'))) {
-        if (paragraph.trim().isNotEmpty) {
-          passages.add({
-            'id': 'p${passages.length}',
-            'type': 'p',
-            'text': paragraph.trim(),
-          });
-        }
+      // Keep paragraph-sized lazy items, including their exact separators.
+      // Concatenating the passages must reconstruct the original UTF-8 text.
+      var start = 0;
+      for (final boundary in RegExp(
+        r'(?:\r\n|\r(?!\n)|\n)[ \t]*(?:\r\n|\r(?!\n)|\n)(?:[ \t]*(?:\r\n|\r(?!\n)|\n))*',
+      ).allMatches(text)) {
+        passages.add({
+          'id': 'p${passages.length}',
+          'type': 'p',
+          'text': text.substring(start, boundary.end),
+        });
+        start = boundary.end;
+      }
+      if (start < text.length) {
+        passages.add({
+          'id': 'p${passages.length}',
+          'type': 'p',
+          'text': text.substring(start),
+        });
       }
     } else if (extension == '.pdf') {
       type = 'pdf';
@@ -349,6 +377,7 @@ class LocalContent {
       'file_hash': hash(bytes),
       'has_file': true,
       ...representation(passages),
+      'extracted_text': ?originalText,
     };
   }
 
