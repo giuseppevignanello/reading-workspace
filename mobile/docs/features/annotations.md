@@ -173,3 +173,21 @@ Document exports now place each labelled reference directly after its note/highl
 ## Transient guided-reading focus — 2026-10-28
 
 Guided reading reuses source selection, note gutter actions and code-point locator mapping. Its active sentence/line is blue, with contrasting foreground in light/dark themes. It temporarily takes visual precedence over overlapping yellow highlights/search marks; moving the guide reveals saved highlights again. Focus is display-only: stepping, playback, layout changes and resume never save highlights or modify note ranges, quotations, passage text or source files. Selecting text or opening a note pauses guided playback before using the existing annotation flow. See [guided reading](reading.md#guided-reading--2026-10-28) for pace, local metadata, verification and limitations. Widget regressions cover color overlap/restoration and source/note retention; real-device selection/accessibility acceptance remains outstanding.
+
+## Mobile note previews — 2026-10-30
+
+Home now shows a plain-text body preview for recent non-draft notes, with a localized Empty note fallback, instead of Untitled note or a legacy title. Writing documents keep their titles in Documents. This is a display-only change: all existing titles, bodies, references, UUIDs and locators are preserved. Home and SQLite/widget regressions check previews and preservation while switching the interface language. See [interface language](interface-language.md) for the four supported languages, implementation, validation and limits.
+
+## External-source notes and editor usability — 2026-10-30
+
+Mobile now also creates notes in a source notebook without importing the work. Manual page/chapter references remain distinct from verified passage locators. Paper-source notes share the same attachment/edit/deletion/export paths as imported-source notes. Source notebooks use full-width cards with wrapping labeled actions; visual editor tools scroll horizontally to preserve writing space. Workspace editors protect unsaved text and offer Save and add to document. See [external sources](external-sources.md) for behavior, additive data contracts, validation and limitations; this supersedes passage-only note creation for these mobile sources.
+
+## Keyboard-aware mobile writing — 2026-11-02
+
+The reader drawer keeps a dedicated, expanding writing viewport and fixed save/attach actions above the keyboard. Notebook previews scroll independently and collapse while the keyboard is visible; Hide keyboard restores the overview. A compact heading identifies new/edit mode during typing, and the source title remains visible. The visual editor adds a word count, a keyboard-dismiss action, a softer writing surface and spacing, while preserving its existing formatting, undo and dictation controls.
+
+Writing documents show an Attached notes count that opens a scrollable sheet with references, editing and independent duplication. Attachments no longer reserve a fixed 240 pixels below the writing area. Opening the overview preserves unsaved authored text; returning from a shared-note edit refreshes its content. Saved note editors hide secondary explanatory/duplicate controls while typing.
+
+Implementation: the reader editor expands inside a bounded Column rather than following notebook previews inside one ListView. Only the drawer consumes its keyboard inset; standalone editor screens use Scaffold resizing and pass keyboard visibility to the reusable editor because Scaffold removes the consumed body inset. The editor/controller is retained through these layout changes. No database, API, Markdown, UUID, locator, attachment or explicit-save contract changes; no transport is added. Word counts use whitespace-separated visible text, not Markdown syntax or language-specific tokenization.
+
+Validation: keyboard-inset widget regressions cover 390×844 viewports, light/dark themes and paged/scrolling readers, checking the writing viewport and Save remain above the keyboard, controller/selection and unsaved text survive, notebook previews return, and saves preserve source provenance without transport. Document tests cover typing with an attachment, opening its sheet, reference navigation and refreshed shared edits. Native Android/iOS keyboard animations, predictive text, IMEs and accessibility still require device verification.

@@ -62,10 +62,25 @@ void main() {
     final links = (result['passages'] as List).expand(
       (p) => p['links'] as List,
     );
-    expect(links.single, {
-      'text': 'Riferimento',
-      'url': 'https://example.com/reference',
-    });
+    expect(links.single, containsPair('text', 'Riferimento'));
+    final link = links.single;
+    final passage = (result['passages'] as List).firstWhere(
+      (p) => (p['links'] as List).isNotEmpty,
+    );
+    expect(
+      String.fromCharCodes(
+        (passage['text'] as String).runes
+            .skip(link['start'] as int)
+            .take((link['end'] as int) - (link['start'] as int)),
+      ),
+      'Riferimento',
+    );
+    expect(
+      <String, dynamic>{...link}
+        ..remove('start')
+        ..remove('end'),
+      {'text': 'Riferimento', 'url': 'https://example.com/reference'},
+    );
     expect(links.any((l) => l['url'].startsWith('javascript:')), false);
   });
 

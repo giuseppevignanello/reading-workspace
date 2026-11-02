@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import 'downloaded_speech.dart';
+import 'voice_pack_store.dart';
+
 class SpeechVoice {
   final String id, name, locale;
   final String? languageName;
@@ -19,7 +22,7 @@ abstract interface class SpeechTransport {
   Future<dynamic> call(String method, [Map<String, dynamic>? arguments]);
 }
 
-/// This bridge has no HTTP client, provider credentials, audio files or billing.
+/// Speech stays local; only the separate explicit voice-pack installer has HTTP.
 class NativeSpeech implements SpeechTransport {
   static final instance = NativeSpeech();
   static bool _used = false;
@@ -34,18 +37,16 @@ class NativeSpeech implements SpeechTransport {
       _stoppers.add(stop);
   static void unregisterStopper(Future<void> Function() stop) =>
       _stoppers.remove(stop);
-  static const _methods = MethodChannel('reading_workspace/local_speech');
-  static const _events = EventChannel('reading_workspace/local_speech_events');
-  late final Stream<Map<String, dynamic>> _stream = _events
-      .receiveBroadcastStream()
-      .map((event) => Map<String, dynamic>.from(event as Map))
-      .asBroadcastStream();
+  late final _local = DownloadedSpeech(
+    _PlatformSpeech(),
+    VoicePackStore.instance,
+  );
   @override
-  Stream<Map<String, dynamic>> get events => _stream;
+  Stream<Map<String, dynamic>> get events => _local.events;
   @override
   Future<dynamic> call(String method, [Map<String, dynamic>? arguments]) {
     _used = true;
-    return _methods.invokeMethod<dynamic>(method, arguments);
+    return _local.call(method, arguments);
   }
 
   /// Safe at account/mode boundaries, including desktop tests without a bridge.
@@ -57,5 +58,20 @@ class NativeSpeech implements SpeechTransport {
     } on MissingPluginException {
       /* No engine on this platform. */
     }
+  }
+}
+
+class _PlatformSpeech implements SpeechTransport {
+  static const _methods = MethodChannel('reading_workspace/local_speech');
+  static const _events = EventChannel('reading_workspace/local_speech_events');
+  late final Stream<Map<String, dynamic>> _stream = _events
+      .receiveBroadcastStream()
+      .map((event) => Map<String, dynamic>.from(event as Map))
+      .asBroadcastStream();
+  @override
+  Stream<Map<String, dynamic>> get events => _stream;
+  @override
+  Future<dynamic> call(String method, [Map<String, dynamic>? arguments]) {
+    return _methods.invokeMethod<dynamic>(method, arguments);
   }
 }

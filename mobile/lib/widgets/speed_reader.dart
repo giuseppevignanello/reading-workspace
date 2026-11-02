@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -175,7 +177,7 @@ class SpeedReaderState extends State<SpeedReader> with WidgetsBindingObserver {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Text('Speed reading'),
+              Text(tr(context, "Speed reading")),
               const SizedBox(height: 24),
               SizedBox(
                 height: 120,
@@ -185,7 +187,7 @@ class SpeedReaderState extends State<SpeedReader> with WidgetsBindingObserver {
                     child: Text(
                       _hasWord
                           ? _words[_word].text
-                          : 'No extracted text available.',
+                          : tr(context, "No extracted text available."),
                       key: const ValueKey('speed-word'),
                       softWrap: false,
                       textAlign: TextAlign.center,
@@ -201,13 +203,17 @@ class SpeedReaderState extends State<SpeedReader> with WidgetsBindingObserver {
               ),
               if (_hasWord)
                 Text(
-                  'Word ${_word + 1} of ${_words.length} · Section ${_passage + 1}',
+                  tr(context, "Word {v0} of {v1} · Section {v2}", [
+                    _word + 1,
+                    _words.length,
+                    _passage + 1,
+                  ]),
                 ),
               Wrap(
                 alignment: WrapAlignment.center,
                 children: [
                   IconButton(
-                    tooltip: 'Previous word',
+                    tooltip: tr(context, "Previous word"),
                     onPressed: !_hasWord
                         ? null
                         : () {
@@ -219,8 +225,8 @@ class SpeedReaderState extends State<SpeedReader> with WidgetsBindingObserver {
                   ),
                   IconButton(
                     tooltip: _playing
-                        ? 'Pause speed reading'
-                        : 'Start speed reading',
+                        ? tr(context, "Pause speed reading")
+                        : tr(context, "Start speed reading"),
                     onPressed: !_hasWord
                         ? null
                         : () {
@@ -235,7 +241,7 @@ class SpeedReaderState extends State<SpeedReader> with WidgetsBindingObserver {
                     icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
                   ),
                   IconButton(
-                    tooltip: 'Next word',
+                    tooltip: tr(context, "Next word"),
                     onPressed: !_hasWord
                         ? null
                         : () {
@@ -247,9 +253,9 @@ class SpeedReaderState extends State<SpeedReader> with WidgetsBindingObserver {
                   ),
                 ],
               ),
-              Text('${widget.wordsPerMinute} words/min'),
+              Text(tr(context, "{v0} words/min", [widget.wordsPerMinute])),
               Slider(
-                label: 'Words per minute',
+                label: tr(context, "Words per minute"),
                 min: 100,
                 max: 1000,
                 divisions: 36,

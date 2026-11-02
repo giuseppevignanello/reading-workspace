@@ -1,0 +1,6 @@
+<resources>
+    <string name="speech_listening">Escolta sense connexió</string>
+    <string name="speech_pause">Pausa</string>
+    <string name="speech_resume">Reprèn</string>
+    <string name="speech_stop">Atura</string>
+</resources>

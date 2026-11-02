@@ -16,10 +16,11 @@ import 'package:mobile/data/migration.dart';
 import 'package:mobile/data/repository.dart';
 import 'package:mobile/data/store.dart';
 import 'package:mobile/widgets/passage_media.dart';
+import 'package:mobile/widgets/reader_annotations.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 final png = base64Decode(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
 );
 final page =
     '<html><head><title>Illustrated article</title></head><body><article>'
@@ -217,7 +218,7 @@ void main() {
           {
             'id': 'p0',
             'type': 'p',
-            'text': 'Source text with a reference.',
+            'text': 'Source text with a Reference.',
             'links': [
               {'text': 'Reference', 'url': 'https://example.com/ref'},
             ],
@@ -250,11 +251,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       if (pages) {
-        await tester.tap(find.text('Images and links'));
+        await tester.tap(find.text('Images'));
         await tester.pumpAndSettle();
       }
       expect(find.byType(PassageMedia), findsOneWidget);
-      expect(find.text('Reference'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<ReaderAnnotations>(find.byType(ReaderAnnotations))
+            .any((a) => a.links.isNotEmpty),
+        isTrue,
+      );
       expect(find.byType(Image), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -262,7 +268,7 @@ void main() {
   }
 
   testWidgets(
-    'reader displays saved images and safe links with offline fallback',
+    'media shows saved images and fallback without duplicate link buttons',
     (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -286,7 +292,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Image), findsOneWidget);
       expect(find.text('Unavailable figure'), findsOneWidget);
-      expect(find.text('Reference'), findsOneWidget);
+      expect(find.text('Reference'), findsNothing);
       expect(find.text('Unsafe'), findsNothing);
       expect(tester.takeException(), isNull);
     },

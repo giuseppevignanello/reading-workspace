@@ -53,6 +53,7 @@ class _DictationDialogState extends State<DictationDialog>
   String? session, error, deviceStatus;
   bool recording = false, busy = false, saving = false;
   bool permissionPending = false;
+  bool preparing = false;
   Timer? deadline;
   static int serial = 0;
   @override
@@ -80,6 +81,8 @@ class _DictationDialogState extends State<DictationDialog>
         if (!mounted || session == null || e['session'] != session) return;
         if (e['type'] == 'dictationPermission') {
           permissionPending = e['active'] == true;
+        } else if (e['type'] == 'dictationReady') {
+          if (preparing) microphoneReady();
         } else if (e['type'] == 'transcript') {
           final value = e['text'];
           if (value is String && value.isNotEmpty) transcript.text = value;
@@ -90,6 +93,7 @@ class _DictationDialogState extends State<DictationDialog>
             setState(() {
               recording = false;
               busy = false;
+              preparing = false;
             });
             captureComplete();
           }
@@ -100,6 +104,7 @@ class _DictationDialogState extends State<DictationDialog>
           setState(() {
             recording = false;
             busy = false;
+            preparing = false;
             error = copy.text(speechErrorKey(e['code'] as String?));
           });
           if (transcript.text.trim().isNotEmpty) captureComplete();
@@ -149,6 +154,7 @@ class _DictationDialogState extends State<DictationDialog>
     permissionPending = false;
     setState(() {
       busy = true;
+      preparing = true;
       error = null;
     });
     final locale = preferences.value;
@@ -165,17 +171,26 @@ class _DictationDialogState extends State<DictationDialog>
       }
       transcript.clear();
       captureRequested = true;
-      await widget.transport
+      final started = await widget.transport
           .call('dictate', {'session': token, 'locale': locale})
           .timeout(const Duration(seconds: 45));
       if (!mounted || session != token) return;
       permissionPending = false;
-      setState(() {
-        recording = true;
-        busy = false;
-      });
-      // Bounded session even if an OEM never delivers its final callback.
-      deadline = Timer(const Duration(minutes: 2), finish);
+      if (started is! Map || started['awaitsReady'] != true) {
+        // iOS acknowledges only after AVAudioEngine starts; legacy adapters
+        // retain the same synchronous readiness contract.
+        if (preparing) microphoneReady();
+      } else if (preparing) {
+        deadline = Timer(const Duration(seconds: 45), () async {
+          await cancel();
+          if (mounted) {
+            setState(() {
+              busy = false;
+              error = copy.text('audio_error');
+            });
+          }
+        });
+      }
     } catch (failure) {
       if (captureRequested) {
         try {
@@ -189,6 +204,7 @@ class _DictationDialogState extends State<DictationDialog>
         setState(() {
           session = null;
           busy = false;
+          preparing = false;
           error = copy.text(
             speechErrorKey(failure is PlatformException ? failure.code : null),
           );
@@ -196,6 +212,17 @@ class _DictationDialogState extends State<DictationDialog>
         unawaited(loadDeviceStatus());
       }
     }
+  }
+
+  void microphoneReady() {
+    deadline?.cancel();
+    setState(() {
+      preparing = false;
+      recording = true;
+      busy = false;
+    });
+    // Bounded capture even if an OEM never delivers its final callback.
+    deadline = Timer(const Duration(minutes: 2), finish);
   }
 
   Future<void> save() async {
@@ -260,6 +287,7 @@ class _DictationDialogState extends State<DictationDialog>
     final token = session;
     session = null;
     permissionPending = false;
+    preparing = false;
     deadline?.cancel();
     if (token != null) {
       try {
@@ -300,6 +328,7 @@ class _DictationDialogState extends State<DictationDialog>
 
   @override
   Widget build(BuildContext context) {
+    Localizations.localeOf(context);
     if (widget.inlineCapture) {
       return SafeArea(
         child: Material(
@@ -315,7 +344,14 @@ class _DictationDialogState extends State<DictationDialog>
                 Semantics(
                   liveRegion: true,
                   child: Text(
-                    error ?? copy.text(recording ? 'recording' : 'finalizing'),
+                    error ??
+                        copy.text(
+                          preparing || loadingLanguage
+                              ? 'preparing'
+                              : recording
+                              ? 'recording'
+                              : 'finalizing',
+                        ),
                   ),
                 ),
                 if (error != null && deviceStatus != null) Text(deviceStatus!),
@@ -380,7 +416,13 @@ class _DictationDialogState extends State<DictationDialog>
                   Semantics(
                     liveRegion: true,
                     child: Text(
-                      copy.text(recording ? 'recording' : 'finalizing'),
+                      copy.text(
+                        preparing
+                            ? 'preparing'
+                            : recording
+                            ? 'recording'
+                            : 'finalizing',
+                      ),
                     ),
                   ),
                 if (widget.speechOnly && !widget.reviewOnly)

@@ -1,5 +1,16 @@
 # Standalone boundary — 2026-10-23
 
+## Explicit local voice downloads — 2026-11-02
+
+The founder authorized optional foreground downloads of public Piper voice assets
+for Italian, Spanish, Catalan and English. This is an asset-installation exception,
+alongside direct article capture, not an operational backend/AI inference client.
+The bundled catalog has fixed public URLs, sizes and hashes. There are no startup
+downloads, model update jobs, document uploads, cloud fallbacks or entitlement
+checks. Inference and temporary audio stay local. All existing transport rejection,
+restored-session and source/annotation preservation contracts below remain in
+force. See [audio](features/audio.md) and [decision 039](decisions/039-downloadable-local-reading-voices.md).
+
 ## User behavior
 
 The installed app remains usable entirely through local SQLite and original files. No account, upgrade, subscription, cloud AI or backend sync flow is exposed. Article downloads contact only the user-selected source website. Existing signed-in workspaces open their same local database with all content retained, even when their stored entitlement is still active or a migration was interrupted.

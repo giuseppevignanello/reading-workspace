@@ -1,4 +1,9 @@
+import '../l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
+
+import 'reader_links.dart';
 
 import 'reader_text.dart';
 
@@ -9,8 +14,9 @@ class ReaderAnnotation {
 }
 
 /// Marks never become part of selectable text or affect source offsets.
-class ReaderAnnotations extends StatelessWidget {
+class ReaderAnnotations extends StatefulWidget {
   static const gutter = 32.0;
+  final List<ReaderLink> links;
   final SelectableText selectable;
   final List<ReaderAnnotation> annotations;
   final SourceTextRange? searchRange;
@@ -24,26 +30,72 @@ class ReaderAnnotations extends StatelessWidget {
     required this.selectable,
     required this.annotations,
     required this.onOpenNote,
+    this.links = const [],
     this.searchRange,
     this.focusRange,
   });
 
   @override
+  State<ReaderAnnotations> createState() => _ReaderAnnotationsState();
+}
+
+class _ReaderAnnotationsState extends State<ReaderAnnotations> {
+  final _recognizers = <TapGestureRecognizer>[];
+  void clearRecognizers() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  @override
+  void dispose() {
+    clearRecognizers();
+    super.dispose();
+  }
+
+  ReaderLink? linkAt(int start, int end) =>
+      widget.links.where((l) => l.start < end && l.end > start).firstOrNull;
+  TapGestureRecognizer? linkRecognizer(int start, int end) {
+    final link = linkAt(start, end);
+    if (link == null) return null;
+    final recognizer = TapGestureRecognizer()
+      ..onTap = () => openReaderLink(context, link.uri);
+    _recognizers.add(recognizer);
+    return recognizer;
+  }
+
+  TextStyle? linkStyle(
+    BuildContext context,
+    int start,
+    int end,
+    TextStyle? base,
+  ) => linkAt(start, end) == null
+      ? base
+      : (base ?? const TextStyle()).copyWith(
+          color: base?.color ?? Theme.of(context).colorScheme.primary,
+          decoration: TextDecoration.underline,
+        );
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final text = selectable.data!;
+      clearRecognizers();
+      final text = widget.selectable.data!;
       final markerColor = Theme.of(context).brightness == Brightness.dark
           ? const Color(0xffffd166)
           : const Color(0xff9c4c00);
       final boundaries = <int>{0, text.length};
-      for (final a in annotations) {
+      for (final a in widget.annotations) {
         boundaries.addAll([a.start, a.end]);
       }
-      if (searchRange != null) {
-        boundaries.addAll([searchRange!.start, searchRange!.end]);
+      if (widget.searchRange != null) {
+        boundaries.addAll([widget.searchRange!.start, widget.searchRange!.end]);
       }
-      if (focusRange != null) {
-        boundaries.addAll([focusRange!.start, focusRange!.end]);
+      if (widget.focusRange != null) {
+        boundaries.addAll([widget.focusRange!.start, widget.focusRange!.end]);
+      }
+      for (final link in widget.links) {
+        boundaries.addAll([link.start, link.end]);
       }
       final sorted = boundaries.toList()..sort();
       final span = TextSpan(
@@ -51,47 +103,55 @@ class ReaderAnnotations extends StatelessWidget {
           for (var i = 0; i < sorted.length - 1; i++)
             TextSpan(
               text: text.substring(sorted[i], sorted[i + 1]),
-              style:
-                  focusRange != null &&
-                      focusRange!.start < sorted[i + 1] &&
-                      focusRange!.end > sorted[i]
-                  ? TextStyle(
-                      backgroundColor:
-                          Theme.of(context).brightness == Brightness.dark
-                          ? focusDark
-                          : focusLight,
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? Colors.white
-                          : const Color(0xff082f49),
-                    )
-                  : annotations.any(
-                          (a) =>
-                              a.note == null &&
-                              a.start < sorted[i + 1] &&
-                              a.end > sorted[i],
-                        ) ||
-                        (searchRange != null &&
-                            searchRange!.start < sorted[i + 1] &&
-                            searchRange!.end > sorted[i])
-                  ? const TextStyle(
-                      backgroundColor: Color(0xffffd966),
-                      color: Colors.black,
-                    )
-                  : null,
+              recognizer: linkRecognizer(sorted[i], sorted[i + 1]),
+              style: linkStyle(
+                context,
+                sorted[i],
+                sorted[i + 1],
+                widget.focusRange != null &&
+                        widget.focusRange!.start < sorted[i + 1] &&
+                        widget.focusRange!.end > sorted[i]
+                    ? TextStyle(
+                        backgroundColor:
+                            Theme.of(context).brightness == Brightness.dark
+                            ? ReaderAnnotations.focusDark
+                            : ReaderAnnotations.focusLight,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? Colors.white
+                            : const Color(0xff082f49),
+                      )
+                    : widget.annotations.any(
+                            (a) =>
+                                a.note == null &&
+                                a.start < sorted[i + 1] &&
+                                a.end > sorted[i],
+                          ) ||
+                          (widget.searchRange != null &&
+                              widget.searchRange!.start < sorted[i + 1] &&
+                              widget.searchRange!.end > sorted[i])
+                    ? const TextStyle(
+                        backgroundColor: Color(0xffffd966),
+                        color: Colors.black,
+                      )
+                    : null,
+              ),
             ),
         ],
       );
       final content =
-          annotations.isEmpty && searchRange == null && focusRange == null
-          ? selectable
+          widget.links.isEmpty &&
+              widget.annotations.isEmpty &&
+              widget.searchRange == null &&
+              widget.focusRange == null
+          ? widget.selectable
           : SelectableText.rich(
               span,
-              style: selectable.style,
-              onSelectionChanged: selectable.onSelectionChanged,
-              contextMenuBuilder: selectable.contextMenuBuilder,
+              style: widget.selectable.style,
+              onSelectionChanged: widget.selectable.onSelectionChanged,
+              contextMenuBuilder: widget.selectable.contextMenuBuilder,
             );
       final groups = <({double top, List<Map<String, dynamic>> notes})>[];
-      final noted = annotations.where((a) => a.note != null).toList()
+      final noted = widget.annotations.where((a) => a.note != null).toList()
         ..sort((a, b) => a.start.compareTo(b.start));
       if (noted.isNotEmpty) {
         final painter =
@@ -99,12 +159,12 @@ class ReaderAnnotations extends StatelessWidget {
               text: TextSpan(
                 text: text,
                 style: DefaultTextStyle.of(context).style
-                    .merge(selectable.style),
+                    .merge(widget.selectable.style),
               ),
               textDirection: Directionality.of(context),
               textScaler: MediaQuery.textScalerOf(context),
             )..layout(
-              maxWidth: (constraints.maxWidth - gutter).clamp(
+              maxWidth: (constraints.maxWidth - ReaderAnnotations.gutter).clamp(
                 1,
                 double.infinity,
               ),
@@ -127,7 +187,7 @@ class ReaderAnnotations extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Padding(
-            padding: const EdgeInsets.only(right: gutter),
+            padding: const EdgeInsets.only(right: ReaderAnnotations.gutter),
             child: content,
           ),
           for (final group in groups)
@@ -138,18 +198,20 @@ class ReaderAnnotations extends StatelessWidget {
               height: 28,
               child: group.notes.length == 1
                   ? IconButton(
-                      tooltip: 'Open note',
+                      tooltip: tr(context, "Open note"),
                       padding: EdgeInsets.zero,
                       iconSize: 20,
-                      onPressed: () => onOpenNote(group.notes.single),
+                      onPressed: () => widget.onOpenNote(group.notes.single),
                       icon: Icon(Icons.comment, color: markerColor),
                     )
                   : PopupMenuButton<Map<String, dynamic>>(
-                      tooltip: 'Open ${group.notes.length} notes',
+                      tooltip: tr(context, "Open {v0} notes", [
+                        group.notes.length,
+                      ]),
                       padding: EdgeInsets.zero,
                       iconSize: 20,
                       icon: Icon(Icons.forum, color: markerColor),
-                      onSelected: onOpenNote,
+                      onSelected: widget.onOpenNote,
                       itemBuilder: (_) => [
                         for (final note in group.notes)
                           PopupMenuItem(

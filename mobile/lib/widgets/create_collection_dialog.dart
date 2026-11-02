@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
 
 /// The input controller lives until the dialog route finishes its exit animation.
@@ -24,7 +26,9 @@ class _CreateCollectionDialogState extends State<CreateCollectionDialog> {
     final value = name.text.trim();
     if (saving || value.isEmpty) return;
     if (value.runes.length > 100) {
-      setState(() => error = 'Use at most 100 characters for the name.');
+      setState(
+        () => error = tr(context, "Use at most 100 characters for the name."),
+      );
       return;
     }
     setState(() {
@@ -35,7 +39,13 @@ class _CreateCollectionDialogState extends State<CreateCollectionDialog> {
       await widget.onCreate(value);
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) setState(() => error = 'Could not create collection: $e');
+      if (mounted) {
+        setState(
+          () => error = tr(context, "Could not create collection: {v0}", [
+            errorText(context, e),
+          ]),
+        );
+      }
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -43,7 +53,7 @@ class _CreateCollectionDialogState extends State<CreateCollectionDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('New collection'),
+    title: Text(tr(context, "New collection")),
     content: SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -53,7 +63,7 @@ class _CreateCollectionDialogState extends State<CreateCollectionDialog> {
             controller: name,
             enabled: !saving,
             maxLength: 100,
-            decoration: const InputDecoration(labelText: 'Name'),
+            decoration: InputDecoration(labelText: tr(context, "Name")),
             textInputAction: TextInputAction.done,
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => create(),
@@ -69,11 +79,11 @@ class _CreateCollectionDialogState extends State<CreateCollectionDialog> {
     actions: [
       TextButton(
         onPressed: saving ? null : () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(tr(context, "Cancel")),
       ),
       FilledButton(
         onPressed: saving || name.text.trim().isEmpty ? null : create,
-        child: Text(saving ? 'Creating…' : 'Create'),
+        child: Text(saving ? tr(context, "Creating…") : tr(context, "Create")),
       ),
     ],
   );

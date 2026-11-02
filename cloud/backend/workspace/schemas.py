@@ -50,6 +50,18 @@ class Capture(Input):
     tags: list[str] = Field(default_factory=list, max_length=30)
 
 
+class ExternalSource(Input):
+    title: str = Field(min_length=1, max_length=255)
+    author: str = Field(default="", max_length=255)
+    citation: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def nonblank_title(self):
+        if not self.title.strip():
+            raise ValueError("A source needs a title.")
+        return self
+
+
 class DocumentUpdate(Input):
     version: int = Field(ge=0)
     title: str | None = Field(default=None, min_length=1, max_length=255)
@@ -60,6 +72,7 @@ class DocumentUpdate(Input):
 
 
 class NoteCreate(Input):
+    external_location: str | None = Field(default=None, max_length=255)
     title: str | None = Field(default=None, max_length=255)
     body: str | None = Field(default=None, max_length=100000)
     kind: Literal["draft"] | None = None

@@ -480,6 +480,9 @@ def create_app(settings=None):
                     "total": len(docs),
                     "per_page": 50,
                 }
+            if path == "documents/external" and method == "POST":
+                response.status_code = 201
+                return d.public(db, d.create_external_source(db, uid, payload))
             if path == "documents" and method == "POST":
                 content, filename = await read_upload(form)
                 kind = (

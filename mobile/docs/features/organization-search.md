@@ -70,3 +70,85 @@ Verification: all 50 web tests and 126 mobile tests pass. Web production build/l
 ## Mobile delete actions — 2026-10-23
 
 Source rows replace Archive with Delete file and notes; existing archived sources are not automatically modified. Writing-document rows now offer Export document and Delete document. All destructive actions require confirmation, with an explicit original/notes/notebook/highlight warning for source deletion. Deleting a writing document retains canonical source notes. Source deletion removes linked notebook records from Documents and search while preserving historical attachments in independent drafts. Refresh and subscribed sync reuse existing flows; anonymous mode performs no backend call. Data/version/tombstone contracts and local/cloud cascade validation are documented in [privacy and deletion](privacy-data.md#explicit-mobile-file-and-document-deletion--2026-10-23). These are individual mobile actions; web archive UI and bulk deletion are unchanged.
+
+## External-source notebooks — 2026-10-30
+
+A Source without a file is listed in Home/Library with a book icon and author, and in Documents → Source notebooks even when empty. Opening it shows bibliography, note cards and New note. Existing title search and collection record contracts apply; extracted-text search is unavailable because no source text exists. Notebook note actions wrap below full-width content. See [external sources](external-sources.md) for behavior, validation and limitations.
+
+## Mobile Home refresh — 2026-11-02
+
+Behavior: Home uses a rounded tonal header with Library/Documents shortcuts, a grouped recently-saved source list and bordered note/document cards in light and dark themes. Continue reading, empty-library capture actions, source menus and pull-to-refresh retain their existing actions. Recent documents shows up to three writing documents (`metadata_json.kind=draft`), with title and plain-text body preview; tapping opens the existing document editor. Recent notes remains separate (up to three non-drafts) and shows a smaller source title when available. Empty sections are omitted. New labels are bundled in English, Italian, Catalan and Spanish.
+
+Contracts/implementation: `WorkspaceHome` derives these sections without changing stored records. Note provenance first resolves a nonempty title from the linked `document_id` in the loaded local sources, then falls back to `metadata_json.source_reference.title`. Unlinked notes without a saved reference omit the secondary line. Recency means creation order: local negative microsecond IDs sort ascending (newest first), then retained positive IDs descending. The sort uses a copy of the notes list and does not alter Documents ordering or stored data. No timestamps are fabricated, and this is not a last-edited activity feed. Source sorting remains captured-at order, capped at eight. No API/data schema, UUID, code-point locator, preservation, subscription or transport contract changes; mobile remains entirely local. This presentation-only update introduces no architectural decision.
+
+Validation: Home widget regressions cover source-title resolution and historical fallback, unlinked notes, separate document/note limits, newest-first local ordering, exact-record editor callbacks, record preservation, four-language previews and narrow 360px layouts at 1.6× text scale in both themes. Workspace-flow SQLite regressions cover navigation, captures, restored sessions, source ordering and zero backend calls. Native Android/iOS appearance, accessibility and platform acceptance still require device checks.
+
+Limitations: recent documents includes writing documents, while source notebooks continue to be reached through sources or Documents. Recency uses existing identities because note records do not consistently carry creation/edit timestamps; retained positive records are ordered by ID after local records. Long previews/source titles truncate visually, with full content available in the existing editors.
+
+## Shared workspace presentation — 2026-11-02
+
+Behavior: Documents, Search, Collections, Library and the Settings sheet now use Home's rounded tonal header, icon and title hierarchy. Drafts (including body previews), standalone notes, search results and expandable collections/source notebooks use bordered panels. Library groups its filtered source rows in the same surface as Home. Existing creation, opening, menus, filtering, expansion, refresh and local backup actions remain available; content below the fold is scrollable. External-source bibliography uses the same header and Notes section heading.
+
+Implementation: `WorkspaceHeader`, `WorkspaceSection` and `WorkspacePanel` in `lib/widgets/workspace_style.dart` share theme-derived colors and spacing with Home rather than copying its decoration into each destination. Headers support wrapping actions and flexible section titles. See [decision 038](../decisions/038-shared-workspace-presentation.md). Reader typography and keyboard-aware writing layouts retain their specialized controls.
+
+Contracts: presentation only; no API, SQLite, UUID, Unicode locator, source content, original-file, annotation, ordering, transport or subscription changes. Mobile remains anonymous/local, including restored sessions and background tasks.
+
+Validation: targeted Home, workspace-flow, external-source and note-editor regressions plus Flutter analysis. The collection/library regression scrolls to collections below the new Library header before checking local creation and focused dialog dismissal. Native Android/iOS visual and accessibility acceptance remains a device check.
+
+## Workspace header cleanup — 2026-11-02
+
+The workspace AppBar now contains Settings only; the duplicate file-upload icon
+has been removed. File import remains available through **+ → Upload Document**
+and existing Home import shortcuts. `lib/main.dart` reuses the same import action.
+There are no API, data, UUID, locator, original-file, annotation or local-only
+transport changes, and no new architectural decision.
+
+Validation: the SQLite workspace-flow regression checks that the AppBar has no
+upload icon while the floating add menu still exposes Upload Document and saves
+links locally with zero backend calls. Flutter analysis passes. Native-device
+layout and accessibility remain unverified.
+
+## Reader search result visibility — 2026-11-02
+
+The reader finishes refreshing settings before opening **Find in text**, so a
+late local preference read cannot erase a selected word/phrase's yellow mark.
+The match remains display-only; source text, annotations, UUIDs, code-point
+locators, APIs and the local-only boundary are unchanged. Delayed-read, exact-span
+and navigation regressions cover scrolling and page mode. See [reader behavior,
+implementation and device limits](reading.md#search-result-visibility--2026-11-02).
+
+## General search opens the matching text — 2026-11-02
+
+Behavior: opening a source result from **Search** carries the submitted query to
+the local reader, navigates to its first displayed occurrence and paints the
+word/phrase in yellow. A note/highlight result prefers its referenced passage;
+when its query occurs only in the note, a valid quoted source range is marked.
+A result without a linked source can open its existing note editor. In-reader
+**Find in text** retains its occurrence list and exact navigation.
+
+Implementation/contracts: `SourceReader.initialSearch` and
+`initialSearchLocator` are route-only parameters; the existing display/source
+mapping is reused for navigation after local preferences/content load. An
+explicit search overrides a saved device position, without changing synchronized
+progress. Late results from a superseded query are ignored. No new API, SQLite,
+UUID, code-point locator or outbox contract exists; originals, text and saved
+annotations remain unchanged. No backend/AI/billing/telemetry transport is added.
+
+Matching/limits: prefer the complete literal case-insensitive query; because
+library FTS also matches tokens and prefixes, fall back to the first query token
+present in extracted text. Metadata/title-only matches and notes without a valid
+source locator do not invent a body occurrence. Original PDF graphics are not
+searched. Extracted-text marks are available in scrolling and page readers;
+existing speed/guided navigation remains approximate. Editors and external-source
+notebooks retain their existing presentation. Native-device acceptance is pending.
+
+Validation: a real SQLite/widget test imports a Unicode TXT, searches a phrase,
+opens its source, checks the yellow span and confirms unchanged source/notes/
+highlights and zero backend calls. Reader tests cover initial query navigation
+in scrolling/pages as well as the existing delayed-settings and long-passage
+navigation regressions.
+
+Navigation state decision: [transient search navigation](../decisions/042-transient-search-navigation.md).
+
+Verification: 54 targeted reader, workspace-flow, local-first and repository tests
+passed; Flutter analysis reported no issues. Device acceptance remains separate.

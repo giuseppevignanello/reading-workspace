@@ -1,5 +1,7 @@
 # Documentation index
 
+[Web logo and favicon](features/app-icon.md): artwork, independent generation and validation.
+
 Current architecture: independent Python cloud project; mobile is independently standalone. [Decision 022](decisions/022-python-and-independent-projects.md) supersedes earlier backend/mobile integration descriptions. [Setup](../README.md) and [current evidence](status.md) apply to this rewrite.
 
 This directory is the durable reference for users and future implementation work. Each feature document describes user behavior, contracts, implementation, validation, and limitations. Update the relevant feature document whenever changing behavior.
@@ -24,6 +26,7 @@ This directory is the durable reference for users and future implementation work
 
 - [Authentication and accounts](features/authentication.md)
 - [Capture and extraction](features/capture.md)
+- [Sources without files](features/external-sources.md)
 - [Readers and progress](features/reading.md)
 - [Local mobile audio and dictation](features/audio.md)
 - [Notes and highlights](features/annotations.md)
@@ -59,3 +62,5 @@ This directory is the durable reference for users and future implementation work
 Do not turn a source implementation into a completion claim without the documented acceptance evidence. Credentialed providers, signed native releases, and deployment encryption are configuration and operational work, not automatically guaranteed by source code.
 
 - [Python cloud and independent mobile](decisions/022-python-and-independent-projects.md)
+
+- [External bibliographic sources](decisions/023-external-source-notebooks.md)

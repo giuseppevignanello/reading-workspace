@@ -83,6 +83,12 @@ class LocalSpeech(private val activity: Activity, messenger: BinaryMessenger) : 
                         catch (_: Exception) { SpeechPlayback.startFailed(); result.error("playback_failed", "Offline playback could not start", null) }
                     }
                 }
+                "listenFiles" -> {
+                    operation++; requestedPlayback = call.argument<String>("session"); cancelDictation()
+                    try { SpeechPlayback.listenFiles(call.arguments as Map<*, *>); result.success(null) }
+                    catch (_: Exception) { SpeechPlayback.startFailed(); result.error("playback_failed", "Local playback could not start", null) }
+                }
+                "audioFile" -> { SpeechPlayback.audioFile(call.arguments as Map<*, *>); result.success(null) }
                 "pause" -> { SpeechPlayback.pause(call.argument<String>("session")); result.success(null) }
                 "resume" -> { SpeechPlayback.resume(call.argument<String>("session")); result.success(null) }
                 "stop" -> {
@@ -234,7 +240,9 @@ class LocalSpeech(private val activity: Activity, messenger: BinaryMessenger) : 
                 return intent
             }
             local.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onReadyForSpeech(params: Bundle?) {
+                    if (dictation == session && recognizer === local) emit("dictationReady", session)
+                }
                 override fun onBeginningOfSpeech() { heardSpeech = true }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {} // Never retain PCM.
@@ -273,7 +281,9 @@ class LocalSpeech(private val activity: Activity, messenger: BinaryMessenger) : 
                 installedLanguages = installed
                 language = SpeechLocales.installedLocale(language, installed)
                 if (locale == "auto" && installed.isNotEmpty() && language !in installed) language = installed.first()
-                try { local.startListening(intent()); result.success(null) }
+                // startListening only queues startup; the microphone is ready
+                // when onReadyForSpeech arrives, not when this method returns.
+                try { local.startListening(intent()); result.success(mapOf("awaitsReady" to true)) }
                 catch (_: Exception) { cancelDictation(); result.error("unavailable", "On-device recognition unavailable", null) }
             }
         } catch (_: Exception) { cancelDictation(); result.error("unavailable", "On-device recognition unavailable", null) }
@@ -297,6 +307,9 @@ class LocalSpeech(private val activity: Activity, messenger: BinaryMessenger) : 
         recognizer?.cancel(); recognizer?.destroy(); recognizer = null
     }
     fun close() {
+        // Generated playback needs the Flutter inference worker. OS TTS keeps
+        // its existing service ownership when an activity detaches.
+        SpeechPlayback.stopGenerated()
         operation++; cancelDictation(true); SpeechPlayback.emit = null
         inventoryRecognizers.toList().forEach { it.destroy() }; inventoryRecognizers.clear()
         methods.setMethodCallHandler(null); events.setStreamHandler(null); sink = null

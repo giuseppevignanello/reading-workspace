@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
 
 import '../data/repository.dart';
@@ -42,7 +44,7 @@ class _DocumentDestinationPickerState extends State<DocumentDestinationPicker> {
       await widget.repo.appendSourceNote(draft, widget.note);
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = errorText(context, e));
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -57,14 +59,14 @@ class _DocumentDestinationPickerState extends State<DocumentDestinationPicker> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const Text(
-              'Add to document',
+            Text(
+              tr(context, "Add to document"),
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             if (error != null) Text(error!),
             for (final draft in drafts)
               ListTile(
-                title: Text(draft['title'] ?? 'Untitled document'),
+                title: Text(draft['title'] ?? tr(context, "Untitled document")),
                 enabled: !saving,
                 onTap: () => append(draft),
                 trailing: const Icon(Icons.post_add),
@@ -73,13 +75,17 @@ class _DocumentDestinationPickerState extends State<DocumentDestinationPicker> {
               controller: title,
               enabled: !saving,
               maxLength: 255,
-              decoration: const InputDecoration(
-                labelText: 'New document title',
+              decoration: InputDecoration(
+                labelText: tr(context, "New document title"),
               ),
             ),
             FilledButton(
               onPressed: saving ? null : () => append(null),
-              child: Text(saving ? 'Adding…' : 'Create document and add note'),
+              child: Text(
+                saving
+                    ? tr(context, "Adding…")
+                    : tr(context, "Create document and add note"),
+              ),
             ),
           ],
         ),

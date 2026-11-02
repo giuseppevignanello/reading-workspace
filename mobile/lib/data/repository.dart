@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import '../audio/native_speech.dart';
 
@@ -69,7 +70,7 @@ class WorkspaceRepository {
       throw const FormatException('Files must be at most 20 MiB.');
     }
     if (!RegExp(
-      r'\.(pdf|epub|txt)$',
+      r'\.(pdf|epub|mobi|txt)$',
       caseSensitive: false,
     ).hasMatch(filename)) {
       throw const FormatException('Unsupported local file type.');
@@ -82,6 +83,8 @@ class WorkspaceRepository {
           ? 'pdf'
           : filename.toLowerCase().endsWith('.epub')
           ? 'epub'
+          : filename.toLowerCase().endsWith('.mobi')
+          ? 'mobi'
           : 'text',
       'captured_at': DateTime.now().toUtc().toIso8601String(),
       'reading_status': 'unread',
@@ -125,12 +128,65 @@ class WorkspaceRepository {
           );
     final current = await store.get('documents', document['id']);
     if (current == null) return;
+    if (current['featured_image']?['origin'] == 'manual') {
+      LocalContent.fitImageBudget(
+        (result['passages'] as List).cast<Map<String, dynamic>>(),
+        maxCharacters: 3500000 - jsonEncode(current['featured_image']).length,
+      );
+    }
     await stage('update_document', 'documents', {
       ...current,
       ...result,
+      if (current['featured_image']?['origin'] == 'manual')
+        'featured_image': current['featured_image'],
       'extraction_error_code': null,
       'version': (current['version'] ?? 1) + 1,
     }, {});
+  }
+
+  /// Change artwork only; originals, extracted passages and locators stay intact.
+  Future<void> setFeaturedImage(
+    int id,
+    Uint8List bytes,
+    String filename,
+  ) async {
+    editable();
+    if (bytes.isEmpty || bytes.length > LocalContent.imageLimit) {
+      throw const FormatException('Images must be at most 2 MiB.');
+    }
+    final extension = filename.toLowerCase().split('.').last;
+    final mime = LocalContent.imageMime('.$extension');
+    if (mime == null) {
+      throw const FormatException('Choose a PNG, JPEG, GIF or WebP image.');
+    }
+    try {
+      final codec = await ui.instantiateImageCodec(bytes, targetWidth: 1200);
+      try {
+        final frame = await codec.getNextFrame();
+        frame.image.dispose();
+      } finally {
+        codec.dispose();
+      }
+    } catch (_) {
+      throw const FormatException('Choose a PNG, JPEG, GIF or WebP image.');
+    }
+    final current = await store.get('documents', id);
+    if (current == null) throw StateError('Source no longer exists.');
+    final record = <String, dynamic>{
+      ...current,
+      'featured_image': {
+        'alt': current['title'],
+        'origin': 'manual',
+        'data': 'data:$mime;base64,${base64Encode(bytes)}',
+      },
+      'version': (current['version'] ?? 1) + 1,
+    };
+    if (jsonEncode(record).length > 4000000) {
+      throw const FormatException(
+        'This image is too large for this source. Choose a smaller image.',
+      );
+    }
+    await stage('update_document', 'documents', record, {});
   }
 
   int temporaryId() => -DateTime.now().microsecondsSinceEpoch;
@@ -238,13 +294,66 @@ class WorkspaceRepository {
     return (await store.get('documents', record['id'] as int))!;
   }
 
+  /// A bibliographic source, with no synthetic file, text or passage anchor.
+  Future<Map<String, dynamic>> createExternalSource(
+    String title, {
+    String author = '',
+    String citation = '',
+  }) async {
+    if (title.trim().isEmpty || title.trim().runes.length > 255) {
+      throw ArgumentError('Choose a source title up to 255 characters.');
+    }
+    if (author.runes.length > 255 || citation.runes.length > 2000) {
+      throw ArgumentError('Source details are too long.');
+    }
+    final record = <String, dynamic>{
+      'id': temporaryId(),
+      'title': title.trim(),
+      'author': author.trim(),
+      'type': 'external',
+      'has_file': false,
+      'captured_at': DateTime.now().toUtc().toIso8601String(),
+      'reading_status': 'unread',
+      'archived': false,
+      'version': 1,
+      'metadata_json': {'citation': citation.trim()},
+    };
+    await stage('create_document', 'documents', record, {});
+    return record;
+  }
+
   Future<Map<String, dynamic>> createNote(
     String body, {
     int? documentId,
     int? highlightId,
     Map<String, dynamic>? sourceReference,
+    String? externalLocation,
   }) async {
-    if (sourceReference != null) {
+    if (body.trim().isEmpty || body.runes.length > 100000) {
+      throw ArgumentError('A note needs text up to 100000 characters.');
+    }
+    final source = documentId == null
+        ? null
+        : await store.get('documents', documentId);
+    if (documentId != null && source == null) {
+      throw StateError('Source is unavailable.');
+    }
+    if (source?['type'] == 'external') {
+      if (sourceReference != null || highlightId != null) {
+        throw ArgumentError('External sources cannot have passage anchors.');
+      }
+      if ((externalLocation ?? '').runes.length > 255) {
+        throw ArgumentError('Source location is too long.');
+      }
+      sourceReference = {
+        'kind': 'external',
+        'source_uuid': await store.identity('documents', documentId!),
+        'title': source!['title'],
+        'author': source['author'],
+        'citation': source['metadata_json']?['citation'],
+        'location': externalLocation?.trim() ?? '',
+      };
+    } else if (sourceReference != null) {
       final doc = documentId == null
           ? null
           : await store.get('documents', documentId);
@@ -333,6 +442,7 @@ class WorkspaceRepository {
     Map<String, dynamic> note,
     String body, {
     String? title,
+    String? externalLocation,
   }) async {
     final current = await store.get('notes', note['id']);
     if (current == null || current['version'] != note['version']) {
@@ -353,6 +463,16 @@ class WorkspaceRepository {
       throw ArgumentError('Notes are edited by content only.');
     }
     final metadata = Map<String, dynamic>.from(current['metadata_json'] ?? {});
+    if (externalLocation != null) {
+      if (metadata['source_reference']?['kind'] != 'external' ||
+          externalLocation.runes.length > 255) {
+        throw ArgumentError('Source location is too long.');
+      }
+      metadata['source_reference'] = {
+        ...metadata['source_reference'] as Map,
+        'location': externalLocation.trim(),
+      };
+    }
     if (metadata['kind'] != 'draft') {
       metadata['note_key'] ??= await store.identity('notes', current['id']);
       await adoptLegacyAttachments({...current, 'metadata_json': metadata});

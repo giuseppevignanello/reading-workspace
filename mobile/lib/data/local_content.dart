@@ -11,6 +11,8 @@ import 'package:path/path.dart' as paths;
 import 'package:reader_mode/reader_mode.dart' as reader;
 import 'package:xml/xml.dart';
 
+import 'mobi.dart';
+
 class LocalContent {
   final http.Client sourceClient;
   final Future<List<Map<String, dynamic>>> Function(Uint8List)? pdfText;
@@ -103,7 +105,57 @@ class LocalContent {
     if (result == null) {
       throw const FormatException('No readable article content was found.');
     }
-    final passages = htmlPassages(result.content, baseUri: Uri.parse(url));
+    final original = html.parse(source);
+    final body = htmlPassages(result.content, baseUri: Uri.parse(url));
+    final scope =
+        original.querySelector('article') ?? original.querySelector('main');
+    final introduction = <Map<String, dynamic>>[];
+    if (scope != null) {
+      final candidates = scope.querySelectorAll(
+        'header h2, header h3, .subtitle, .standfirst, .excerpt, '
+        '[itemprop="description"], .authorBio__bio, .author-bio, .author-description',
+      );
+      String normalized(String text) =>
+          text.replaceAll(RegExp(r'\s+'), ' ').trim();
+      final known = body.map((p) => normalized(p['text'] as String)).toList();
+      for (final element in candidates) {
+        if (element.querySelector('nav,form,script') != null) continue;
+        final extra = htmlPassages(
+          '<p>${element.innerHtml}</p>',
+          baseUri: Uri.parse(url),
+        );
+        for (final passage in extra) {
+          final text = normalized(passage['text'] as String);
+          if (text.length > 4000 ||
+              known.any((existing) => existing.contains(text))) {
+            continue;
+          }
+          known.add(text);
+          passage['type'] = element.localName == 'h2' ? 'h2' : 'p';
+          introduction.add(passage);
+        }
+      }
+    }
+    final passages = [...introduction, ...body];
+    for (var i = 0; i < passages.length; i++) {
+      passages[i]['id'] = 'p$i';
+    }
+    Map<String, dynamic>? featured;
+    for (final selector in [
+      'meta[property="og:image"]',
+      'meta[name="twitter:image"]',
+    ]) {
+      final raw = original.querySelector(selector)?.attributes['content'];
+      final uri = raw == null ? null : resolveUrl(raw, Uri.parse(url));
+      if (uri != null && supportedUrl(uri)) {
+        featured = {'src': uri.toString(), 'alt': result.title};
+        break;
+      }
+    }
+    featured ??= passages
+        .expand((p) => p['images'] as List? ?? [])
+        .cast<Map<String, dynamic>>()
+        .firstOrNull;
     if (passages.isEmpty) {
       throw const FormatException('No readable paragraphs were recovered.');
     }
@@ -113,6 +165,7 @@ class LocalContent {
       'publisher': result.siteName ?? Uri.parse(url).host,
       'language': result.lang,
       'canonical_url': url,
+      'featured_image': ?featured,
       ...representation(passages),
     };
   }
@@ -146,7 +199,11 @@ class LocalContent {
       'h1,h2,h3,h4,p,li,blockquote,pre,img',
     )) {
       if (node.localName == 'img') {
-        final raw = node.attributes['data-src'] ?? node.attributes['src'];
+        final raw =
+            node.attributes['data-src'] ??
+            node.attributes['data-original'] ??
+            node.attributes['data-lazy-src'] ??
+            node.attributes['src'];
         final uri = raw == null ? null : resolveUrl(raw, baseUri);
         if (uri == null) continue;
         final data = embeddedImage?.call(uri);
@@ -174,32 +231,76 @@ class LocalContent {
           node.parent?.localName == 'blockquote') {
         continue;
       }
-      // HTML collapses ordinary whitespace, but explicit line breaks and
-      // preformatted blocks carry source formatting (also used by EPUB).
-      String inlineText(html_dom.Node child) {
-        if (child is html_dom.Text) {
-          return child.data.replaceAll(RegExp(r'[ \t\r\n\f]+'), ' ');
+      // Track anchor ownership through the same whitespace normalization as text.
+      final characters = <String>[];
+      final owners = <html_dom.Element?>[];
+      final pre = node.localName == 'pre';
+      void walk(html_dom.Node child, html_dom.Element? anchor) {
+        if (child is html_dom.Element) {
+          if (child.localName == 'a') anchor = child;
+          if (child.localName == 'br') {
+            characters.add('\n');
+            owners.add(anchor);
+            return;
+          }
         }
-        if (child is html_dom.Element && child.localName == 'br') return '\n';
-        return child.nodes.map(inlineText).join();
+        if (child is html_dom.Text) {
+          for (final rune in child.data.runes) {
+            final value = String.fromCharCode(rune);
+            final char = !pre && RegExp(r'[ \t\r\n\f]').hasMatch(value)
+                ? ' '
+                : value;
+            if (!pre &&
+                char == ' ' &&
+                (characters.isEmpty ||
+                    characters.last == ' ' ||
+                    characters.last == '\n')) {
+              continue;
+            }
+            characters.add(char);
+            owners.add(anchor);
+          }
+        } else {
+          for (final descendant in child.nodes) {
+            walk(descendant, anchor);
+          }
+        }
       }
 
-      final text = node.localName == 'pre'
-          ? node.text
-          : inlineText(node)
-                .replaceAll(RegExp(r' +'), ' ')
-                .replaceAll(RegExp(r' *\n *'), '\n')
-                .replaceAll(RegExp(r'^ +| +$'), '');
+      walk(node, null);
+      if (!pre) {
+        for (var i = characters.length - 1; i >= 0; i--) {
+          if (characters[i] == ' ' &&
+              (i == characters.length - 1 || characters[i + 1] == '\n')) {
+            characters.removeAt(i);
+            owners.removeAt(i);
+          }
+        }
+      }
+      final text = characters.join();
       if (text.trim().isEmpty) continue;
-      final links = <Map<String, String>>[];
-      for (final anchor in node.querySelectorAll('a[href]')) {
-        final uri = resolveUrl(anchor.attributes['href']!, baseUri);
-        if (uri != null && supportedUrl(uri)) {
+      final links = <Map<String, dynamic>>[];
+      for (var i = 0; i < owners.length;) {
+        final anchor = owners[i];
+        var end = i + 1;
+        while (end < owners.length && owners[end] == anchor) {
+          end++;
+        }
+        final uri = anchor == null
+            ? null
+            : resolveUrl(anchor.attributes['href'] ?? '', baseUri);
+        if (anchor != null &&
+            anchor.attributes.containsKey('href') &&
+            uri != null &&
+            supportedUrl(uri)) {
           links.add({
-            'text': anchor.text.trim().isEmpty ? uri.toString() : anchor.text,
+            'text': characters.sublist(i, end).join(),
             'url': uri.toString(),
+            'start': i,
+            'end': end,
           });
         }
+        i = end;
       }
       passages.add({
         'id': '$prefix${passages.length}',
@@ -214,8 +315,11 @@ class LocalContent {
   }
 
   // Leave room for the rest of the existing 4,000,000-character migration row.
-  static void fitImageBudget(List<Map<String, dynamic>> passages) {
-    var remaining = 3500000 - jsonEncode(representation(passages)).length;
+  static void fitImageBudget(
+    List<Map<String, dynamic>> passages, {
+    int maxCharacters = 3500000,
+  }) {
+    var remaining = maxCharacters - jsonEncode(representation(passages)).length;
     if (remaining >= 0) return;
     for (final passage in passages.reversed) {
       for (final image in (passage['images'] as List? ?? []).reversed) {
@@ -241,7 +345,15 @@ class LocalContent {
     final deadline = DateTime.now().add(const Duration(seconds: 15));
     var total = 0, count = 0;
     final cached = <String, String?>{};
-    for (final passage in article['passages'] as List) {
+    final media = <Map<String, dynamic>>[
+      if (article['featured_image'] != null)
+        {
+          'images': [article['featured_image']],
+          'text': '',
+        },
+      ...(article['passages'] as List).cast<Map<String, dynamic>>(),
+    ];
+    for (final passage in media) {
       for (final image in (passage['images'] as List? ?? [])) {
         final source = image['src'] as String;
         if (cached.containsKey(source)) {
@@ -314,7 +426,8 @@ class LocalContent {
         }
       }
     }
-    fitImageBudget((article['passages'] as List).cast<Map<String, dynamic>>());
+    // Include the featured image in the same serialized media budget.
+    fitImageBudget(media);
   }
 
   Future<Map<String, dynamic>> document(
@@ -328,6 +441,7 @@ class LocalContent {
     List<Map<String, dynamic>> passages;
     String type;
     String? originalText;
+    Map<String, dynamic>? cover;
     String title = paths.basename(filename);
     if (extension == '.txt') {
       type = 'text';
@@ -364,14 +478,31 @@ class LocalContent {
       final result = parseEpub(bytes);
       passages = result.$2;
       title = result.$1 ?? title;
+      cover = result.$3;
+    } else if (extension == '.mobi') {
+      type = 'mobi';
+      final book = MobiBook.read(bytes);
+      title = book.title ?? title;
+      passages = htmlPassages(book.markup);
+      if (passages.isEmpty) {
+        throw const FormatException('MOBI contains no readable text.');
+      }
     } else {
       throw const FormatException(
-        'Supported local documents are PDF, EPUB, and UTF-8 TXT.',
+        'Supported local documents are PDF, EPUB, MOBI, and UTF-8 TXT.',
       );
     }
-    fitImageBudget(passages);
+    fitImageBudget([
+      if (cover != null)
+        {
+          'text': '',
+          'images': [cover],
+        },
+      ...passages,
+    ]);
     return {
       'type': type,
+      'featured_image': ?cover,
       'title': title,
       'filename': paths.basename(filename),
       'file_hash': hash(bytes),
@@ -381,7 +512,9 @@ class LocalContent {
     };
   }
 
-  (String?, List<Map<String, dynamic>>) parseEpub(Uint8List bytes) {
+  (String?, List<Map<String, dynamic>>, Map<String, dynamic>?) parseEpub(
+    Uint8List bytes,
+  ) {
     final archive = ZipDecoder().decodeBytes(bytes);
     if (archive.files.length > 2000 ||
         archive.files.fold<int>(0, (n, f) => n + f.size) > 100 * 1024 * 1024) {
@@ -418,6 +551,46 @@ class LocalContent {
       final id = element.getAttribute('id'),
           href = element.getAttribute('href');
       if (id != null && href != null) manifest[id] = href;
+    }
+    Map<String, dynamic>? cover;
+    final elements = package.descendants.whereType<XmlElement>();
+    final coverId = elements
+        .where(
+          (e) => e.name.local == 'meta' && e.getAttribute('name') == 'cover',
+        )
+        .firstOrNull
+        ?.getAttribute('content');
+    final coverItem = elements
+        .where(
+          (e) =>
+              e.name.local == 'item' &&
+              ((e.getAttribute('properties') ?? '')
+                      .split(' ')
+                      .contains('cover-image') ||
+                  (coverId != null && e.getAttribute('id') == coverId)),
+        )
+        .firstOrNull;
+    final coverHref = coverItem?.getAttribute('href');
+    if (coverHref != null) {
+      final path = paths.posix.normalize(
+        paths.posix.join(
+          paths.posix.dirname(root),
+          Uri.decodeComponent(coverHref),
+        ),
+      );
+      final entry = entries[path];
+      final mime = imageMime(paths.extension(path));
+      if (!path.startsWith('../') &&
+          !path.startsWith('/') &&
+          entry != null &&
+          entry.size <= imageLimit &&
+          mime != null) {
+        cover = {
+          'src': 'epub:/$path',
+          'alt': 'Book cover',
+          'data': 'data:$mime;base64,${base64Encode(entry.content)}',
+        };
+      }
     }
     final titleNodes = package.descendants.whereType<XmlElement>().where(
       (e) => e.name.local == 'title',
@@ -471,6 +644,6 @@ class LocalContent {
     if (passages.isEmpty) {
       throw const FormatException('EPUB contains no readable chapters.');
     }
-    return (title, passages);
+    return (title, passages, cover);
   }
 }

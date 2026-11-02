@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
 
 import '../data/app_appearance.dart';
@@ -35,7 +37,9 @@ class _ReaderAppearancePanelState extends State<ReaderAppearancePanel> {
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _error = 'Could not load text appearance.');
+      if (mounted) {
+        setState(() => _error = tr(context, "Could not load text appearance."));
+      }
     }
   }
 
@@ -53,7 +57,7 @@ class _ReaderAppearancePanelState extends State<ReaderAppearancePanel> {
       if (mounted) {
         setState(() {
           _revision++;
-          _error = 'Could not save text appearance. Try again.';
+          _error = tr(context, "Could not save text appearance. Try again.");
         });
       }
     } finally {
@@ -73,19 +77,22 @@ class _ReaderAppearancePanelState extends State<ReaderAppearancePanel> {
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.text_fields),
           title: Text(
-            'Text appearance',
+            tr(context, "Text appearance"),
             style: Theme.of(context).textTheme.titleLarge,
           ),
-          subtitle: const Text(
-            'Saved for all books in this workspace. Original PDF pages keep their own appearance.',
+          subtitle: Text(
+            tr(
+              context,
+              "Saved for all books in this workspace. Original PDF pages keep their own appearance.",
+            ),
           ),
         ),
         if (value != null) ...[
           DropdownButtonFormField<double>(
             key: ValueKey('reader-size-${value.size}-$_revision'),
             initialValue: value.size,
-            decoration: const InputDecoration(
-              labelText: 'Text size',
+            decoration: InputDecoration(
+              labelText: tr(context, "Text size"),
               prefixIcon: Icon(Icons.format_size),
             ),
             items: ReaderAppearance.sizes
@@ -111,8 +118,8 @@ class _ReaderAppearancePanelState extends State<ReaderAppearancePanel> {
             key: ValueKey('reader-font-${value.font.name}-$_revision'),
             initialValue: value.font,
             isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Font',
+            decoration: InputDecoration(
+              labelText: tr(context, "Font"),
               prefixIcon: Icon(Icons.font_download_outlined),
             ),
             items: ReaderFont.values
@@ -120,7 +127,7 @@ class _ReaderAppearancePanelState extends State<ReaderAppearancePanel> {
                   (v) => DropdownMenuItem(
                     value: v,
                     child: Text(
-                      v.label,
+                      tr(context, v.label),
                       style: TextStyle(fontFamily: v.family),
                     ),
                   ),
@@ -139,11 +146,11 @@ class _ReaderAppearancePanelState extends State<ReaderAppearancePanel> {
                   },
           ),
           const SizedBox(height: 16),
-          const Row(
+          Row(
             children: [
               Icon(Icons.palette_outlined),
               SizedBox(width: 12),
-              Expanded(child: Text('Reading background')),
+              Expanded(child: Text(tr(context, "Reading background"))),
             ],
           ),
           const SizedBox(height: 8),
@@ -153,7 +160,7 @@ class _ReaderAppearancePanelState extends State<ReaderAppearancePanel> {
             children: [
               for (final bg in ReaderBackground.values)
                 ChoiceChip(
-                  label: Text(bg.label),
+                  label: Text(tr(context, bg.label)),
                   avatar: Icon(
                     bg == ReaderBackground.system
                         ? Icons.brightness_auto
@@ -189,7 +196,7 @@ class _ReaderAppearancePanelState extends State<ReaderAppearancePanel> {
                 border: Border.all(color: Theme.of(context).dividerColor),
               ),
               child: Text(
-                'A quiet moment to read.\nAa · àèìòù · 0123456789',
+                tr(context, "A quiet moment to read.\nAa · àèìòù · 0123456789"),
                 style: TextStyle(
                   fontFamily: value.font.family,
                   fontSize: value.size,
@@ -200,8 +207,8 @@ class _ReaderAppearancePanelState extends State<ReaderAppearancePanel> {
             ),
           ),
         ] else if (_error == null)
-          const Text('Loading text appearance…'),
-        if (_saving) const Text('Saving text appearance…'),
+          Text(tr(context, "Loading text appearance…")),
+        if (_saving) Text(tr(context, "Saving text appearance…")),
         if (_error != null) ...[
           Semantics(
             liveRegion: true,
@@ -211,7 +218,7 @@ class _ReaderAppearancePanelState extends State<ReaderAppearancePanel> {
             ),
           ),
           if (value == null)
-            TextButton(onPressed: _load, child: const Text('Retry')),
+            TextButton(onPressed: _load, child: Text(tr(context, "Retry"))),
         ],
         const SizedBox(height: 16),
       ],

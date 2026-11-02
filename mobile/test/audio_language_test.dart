@@ -34,25 +34,6 @@ class _IncompleteInventory extends _Inventory {
   Future<dynamic> call(String method, [Map<String, dynamic>? args]) async {
     if (method == 'voices') return <Map<String, String>>[];
     if (method == 'dictationLanguages') return ['en-US', 'nl-NL', 'pt-PT'];
-    if (method == 'speechDiagnostics') {
-      return {
-        'localRecognition': true,
-        'engines': [
-          {
-            'engine': 'samsung',
-            'status': 'ready',
-            'voices': [
-              {
-                'locale': 'it-IT',
-                'networkRequired': false,
-                'notInstalled': true,
-              },
-            ],
-          },
-          {'engine': 'google', 'status': 'unavailable_or_timeout'},
-        ],
-      };
-    }
     return super.call(method, args);
   }
 }
@@ -143,15 +124,12 @@ void main() {
       await tester.tap(find.text('Accept'));
       await tester.pumpAndSettle();
       expect(preferences.value, 'ja-JP');
-      await tester.tap(find.text('Check detected voices'));
-      await tester.pumpAndSettle();
-      final details = tester
-          .widget<SelectableText>(find.byType(SelectableText))
-          .data!;
-      expect(details, contains('it-IT'));
-      expect(details, contains('"notInstalled": true'));
-      expect(details, contains('unavailable_or_timeout'));
-      expect(details, isNot(contains('transcript')));
+      expect(find.text('Check detected voices'), findsNothing);
+      expect(find.byType(SelectableText), findsNothing);
+      expect(
+        native.calls.any((call) => call.$1 == 'speechDiagnostics'),
+        isFalse,
+      );
       await tester.pumpWidget(const SizedBox());
       preferences.dispose();
       await native.stream.close();

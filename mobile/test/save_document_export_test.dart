@@ -18,6 +18,17 @@ void main() {
     messenger.setMockMethodCallHandler(channel, null);
   });
 
+  test(
+    'suggested names strip source extensions and add the export format once',
+    () {
+      expect(documentExportFileName('Saggio.PDF', 'pdf'), 'Saggio.pdf');
+      expect(documentExportFileName('Saggio.epub', 'doc'), 'Saggio.doc');
+      expect(documentExportFileName('Caffè 😀.txt', 'md'), 'Caffè _.md');
+      expect(documentExportFileName('Capitolo 1.2', 'txt'), 'Capitolo 1_2.txt');
+      expect(documentExportFileName(' .pdf ', 'pdf'), 'document.pdf');
+    },
+  );
+
   for (final entry in {
     'pdf': 'application/pdf',
     'doc': 'application/rtf',

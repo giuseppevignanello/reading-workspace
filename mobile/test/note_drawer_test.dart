@@ -198,6 +198,33 @@ void main() {
                 .onPressed,
             isNotNull,
           );
+          // The keyboard must resize the writing viewport, never scroll it
+          // behind the notebook previews or replace its controller/selection.
+          final activeEditor = editor();
+          await tester.tap(find.byType(q.QuillEditor));
+          await tester.pump();
+          final selection = activeEditor.selection;
+          tester.view.viewInsets = FakeViewPadding(
+            bottom: 320 * tester.view.devicePixelRatio,
+          );
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pumpAndSettle();
+          expect(find.text('Current thought'), findsNothing);
+          expect(editor(), same(activeEditor));
+          expect(editor().selection, selection);
+          expect(editor().document.toPlainText(), 'Unfinished new note\n');
+          final viewport = tester.getRect(find.byType(q.QuillEditor));
+          expect(viewport.height, greaterThan(100));
+          expect(viewport.bottom, lessThanOrEqualTo(844 - 320));
+          expect(
+            tester.getBottomRight(find.text('Save note')).dy,
+            lessThanOrEqualTo(844 - 320),
+          );
+          expect(tester.takeException(), isNull);
+          await tester.tap(find.byTooltip('Hide keyboard'));
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          expect(find.text('Current thought'), findsOneWidget);
           await tester.tap(find.text('Current thought'));
           await tester.pumpAndSettle();
           expect(editor().document.toPlainText(), 'Current thought\n');

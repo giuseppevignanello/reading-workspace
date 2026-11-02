@@ -1,0 +1,31 @@
+# Sources without original files — 2026-10-30
+
+## Behavior
+
+Web’s top bar and empty library offer **Source without a file**. Enter a title, optional author and edition/bibliographic details, then open the notebook immediately. Home/Library distinguish these sources with a BOOK icon and Source without a file label. Documents → Source notebooks includes them before the first note. There is no empty extracted reader, download or retry prompt.
+
+The notebook shows bibliography, saved note cards and a visual editor. Page or chapter is an optional descriptive label. Save/Update keeps the canonical note in its source notebook; New note starts another buffer with discard confirmation when needed. Save failures retain text. Back/library navigation and browser unload protect unsaved notebook changes. Add to a writing document saves first, then reuses the existing destination picker, including create-and-add. A created note or destination is reused on attachment retry. Notes from external sources and uploaded works share ordinary writing documents and shared-note identities. Editing body/location updates current attached-note projections; deletion retains attachment-time historical copies in independent documents.
+
+## API and data contracts
+
+`POST /api/v1/documents/external` accepts `{title, author?, citation?}`, returns 201 and the ordinary document envelope. Title is required and nonblank; title/author limits are 255 Unicode code points and citation 2,000. It creates `type: external`, author, `metadata_json: {citation, source_uuid}`, captured timestamp, reading/archive state and the normal owner/version. `source_uuid` is generated once and retained. `has_file` is false. No blob, extraction status/job, source hash, original URL or fake passage is created. Existing file uploads and capture endpoints retain their contracts.
+
+`POST /api/v1/notes` adds optional `external_location` (255 code points) alongside `document_id` and `body`. For external documents the server stamps `metadata_json.source_reference = {kind: external, source_uuid, title, author, citation, location}` from the owned source. It rejects supplied selected text, passage locators and highlight relationships. Manual locations are not verified quotations or Unicode offsets. A location without an external source, or on a draft, is rejected. Notes keep existing stable `note_key` identities and body/version limits. `PATCH /notes/{id}` accepts `external_location` only for an external-source note and retains the same note identity/version conflict behavior. Existing exact passage validation and exclusive Unicode code-point bounds are unchanged.
+
+Append, duplicate, source deletion cascades, JSON export and historical fallback resolution reuse the existing domain paths. All content operations require authenticated ownership, CSRF for cookie mutations and a separate active subscription; registration grants no access. External highlights/extraction retry/original download cannot fabricate content. No SQL schema or storage-key migration is needed: existing entity JSON stores the additive document/reference variants.
+
+The independently implemented mobile app uses the same external provenance field names and stable source/note UUID concept while remaining anonymous/local. No build imports the other project. Existing snapshot migration currently rejects external documents rather than partially importing them; adapting the HTTP snapshot contract and complete acknowledgement is deferred until mobile integration is explicitly implemented. The mobile transport remains disabled.
+
+## Interface improvements
+
+External notebooks use a two-column note/editor layout that stacks with the composer first on narrow screens. Actions wrap; the shared visual-note toolbar scrolls horizontally to preserve writing space. Bibliography and manual locations stay separate from authored note content. Empty Markdown paragraph spacing is compacted only in rendering; saved bodies are unchanged. Home recent-note cards show the source title when a note has no title and exclude writing drafts. Generic buttons use theme surfaces so unselected toolbar and note actions remain legible in dark mode. The top-bar actions wrap within the available width, including the new source action.
+
+## Validation and limitations
+
+`test_external_sources.py` checks source creation without jobs/blobs, validation and Unicode limits, fabricated-anchor denial, mixed-source writing, stable references, stale versions, live edits, JSON export, preserved historical attachments, originals, CSRF, unauthenticated/unsubscribed/expired denial and cross-user access denial. `ExternalSources.test.tsx` checks creation failure/input retention, notebook editing, location payloads without fake locators, save-and-attach, retry without duplicate notes/documents, unsaved navigation, conflicting edits, reference reveal in Documents and subscription gating. Existing backend migration/queue/authorization and web reader/editor suites remain applicable.
+
+A real localhost browser fixture with disposable database/private storage verified create-source → save located note → create writing document → attachment acknowledgement. Desktop and narrow dark-theme layouts were visually inspected: [desktop](../screenshots/web-external-source-notebook.jpg), [narrow dark](../screenshots/web-external-source-narrow-dark.jpg). No existing account, database or original file was used.
+
+No paper scanning/OCR, original paper text, automatic metadata lookup, source-level bibliography editor, later file attachment, autosave, automatic citation style or cloud/mobile synchronization is provided. Web interface copy remains English as in the existing application; user-entered Unicode content remains untouched. External works cannot supply grounded AI source passages. JSON export retains full notes/bibliography; existing readable-export and native-device limitations belong to their respective projects. No production PostgreSQL/RLS, native keyboard/accessibility or deployment acceptance is claimed by these tests.
+
+Verification: all 46 backend and 53 web tests passed; backend Ruff, web lint and production build passed. The existing large-bundle advisory remains.

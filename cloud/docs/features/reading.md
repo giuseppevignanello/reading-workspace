@@ -208,3 +208,13 @@ These UI changes preserve source files, text, hashes, passage IDs, selection off
 The toolbar retains Back on the left and only Export/download, Listen and Settings on the right. Reader Settings collects application dark theme, page-turning mode, text size, Find in text, Collections and tags, Audio settings and repeated-margin preferences. These actions retain their existing local persistence and source-offset behavior. Delete file and notes is also available in Settings, with an explicit cascade warning. The export action retains its existing format/options dialog.
 
 Implementation: `SourceReader` owns the compact `SpeechPlayer` and opens its audio preferences through a stable widget key. Settings sheets scroll within 85% of the viewport. Margin changes rebuild the audio plan; changing ordinary settings does not recreate playback. No new API, source locator, content rewrite, entitlement or telemetry behavior is introduced. Reader mode/theme/search/margin regressions use the settings entry point; a 320-pixel widget regression checks nonoverlapping Back/download/listen/settings targets. Device layout, gestures and accessibility remain manual acceptance checks.
+
+## Web find in text and search navigation — 2026-11-02
+
+The web reader now exposes Find in text with occurrence navigation and transient
+yellow word/phrase marks. Opening a library-search reference initializes this
+search and overrides saved-position restoration. Saved highlights compose with
+search spans, and Clear search restores their ordinary display. No API, source,
+annotation, code-point locator, original-file or authorization contract changes.
+See [search behavior and validation](organization-search.md#visible-search-references--2026-11-02)
+for implementation, token fallback, reference fallback and limitations.

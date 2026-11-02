@@ -1,3 +1,9 @@
+import 'l10n/app_language.dart';
+import 'widgets/app_language_setting.dart';
+
+import 'package:flutter_localizations/flutter_localizations.dart';
+
+import 'l10n/app_localizations.dart';
 import 'data/reader_appearance.dart';
 import 'widgets/reader_appearance_panel.dart';
 
@@ -17,6 +23,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'data/api.dart';
 import 'audio/native_speech.dart';
+import 'audio/voice_pack_manager.dart';
 import 'audio/dictation_dialog.dart';
 import 'audio/voice_note.dart';
 import 'audio/speech_player.dart';
@@ -40,11 +47,14 @@ import 'data/reading_preferences.dart';
 import 'widgets/reading_preferences_panel.dart';
 import 'widgets/capture_dialog.dart';
 import 'widgets/workspace_home.dart';
+import 'widgets/workspace_style.dart';
 import 'widgets/create_collection_dialog.dart';
 import 'widgets/repeated_page_margins.dart';
 import 'widgets/note_editor.dart';
 import 'widgets/reader_text.dart';
 import 'widgets/reader_annotations.dart';
+import 'widgets/reader_links.dart';
+import 'widgets/featured_image.dart';
 import 'widgets/document_export_dialog.dart';
 import 'widgets/passage_media.dart';
 import 'widgets/delete_note_dialog.dart';
@@ -56,6 +66,7 @@ import 'widgets/guided_reader.dart';
 import 'widgets/workspace_note_editor.dart';
 import 'widgets/note_reference_button.dart';
 import 'widgets/source_notebook_entry.dart';
+import 'widgets/external_source.dart';
 import 'widgets/document_destination_picker.dart';
 
 const secure = FlutterSecureStorage();
@@ -82,8 +93,9 @@ Future<void> chooseDraft(
   if (added == true) {
     unawaited(repo.sync());
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Added to document')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(tr(context, "Added to document"))));
     }
   }
 }
@@ -93,11 +105,16 @@ Future<void> main() async {
   NativeSpeech.enableSessionCleanup();
   await Workmanager().initialize(backgroundSync);
   await Workmanager().cancelAll();
-  try {
-    await appAppearance.load();
-    await dictationLanguage.load();
-  } catch (_) {
-    /* Keep the safe default. */
+  for (final load in [
+    appLanguage.load,
+    appAppearance.load,
+    dictationLanguage.load,
+  ]) {
+    try {
+      await load();
+    } catch (_) {
+      /* Keep this preference's safe default. */
+    }
   }
   runApp(const ReadingApp());
 }
@@ -108,13 +125,21 @@ class ReadingApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
     valueListenable: appAppearance,
-    builder: (context, mode, _) => MaterialApp(
-      title: 'Reading Workspace',
-      debugShowCheckedModeBanner: false,
-      theme: workspaceTheme(Brightness.light),
-      darkTheme: workspaceTheme(Brightness.dark),
-      themeMode: mode,
-      home: Workspace(repository: repository),
+    builder: (context, mode, _) => ValueListenableBuilder<String>(
+      valueListenable: appLanguage,
+      builder: (context, language, _) => MaterialApp(
+        locale: language == 'system' ? null : Locale(language),
+        supportedLocales: AppLanguage.locales,
+        localeListResolutionCallback: (locales, supported) =>
+            AppLanguage.resolve(locales ?? []),
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        title: 'Reading Workspace',
+        debugShowCheckedModeBanner: false,
+        theme: workspaceTheme(Brightness.light),
+        darkTheme: workspaceTheme(Brightness.dark),
+        themeMode: mode,
+        home: Workspace(repository: repository),
+      ),
     ),
   );
 }
@@ -132,6 +157,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   Map<String, dynamic>? user;
   bool loading = true, busy = false;
   String filter = 'all';
+  String searchQuery = '';
   String? error;
   int tab = 0;
   List<Map<String, dynamic>> docs = [],
@@ -156,7 +182,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     sharing = ReceiveSharingIntent.instance.getMediaStream().listen(
       receive,
       onError: (e) => mounted
-          ? setState(() => error = 'Could not receive the shared link.')
+          ? setState(
+              () => error = tr(context, "Could not receive the shared link."),
+            )
           : null,
     );
     initialShares = ReceiveSharingIntent.instance
@@ -168,7 +196,13 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
         })
         .catchError((Object e) {
           if (mounted) {
-            setState(() => error = 'Could not receive initial share: $e');
+            setState(
+              () => error = tr(
+                context,
+                "Could not receive initial share: {v0}",
+                [errorText(context, e)],
+              ),
+            );
           }
         });
     restore();
@@ -192,7 +226,13 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     try {
       await shareInbox.load();
     } catch (e) {
-      if (mounted) setState(() => error = 'Could not read pending shares: $e');
+      if (mounted) {
+        setState(
+          () => error = tr(context, "Could not read pending shares: {v0}", [
+            errorText(context, e),
+          ]),
+        );
+      }
     }
     final legacyShare = await secure.read(key: 'pending_share');
     if (legacyShare != null) {
@@ -248,19 +288,40 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
   Future<bool> receive(List<SharedMediaFile> files) async {
     try {
+      var recognized = false;
       for (final file in files) {
         final url =
             ShareInbox.urlFromText(file.path) ??
             ShareInbox.urlFromText(file.message ?? '');
         if (url != null) {
+          recognized = true;
           shareGeneration++;
           await shareInbox.add(url);
         }
       }
-      if (workspaceReady && mounted) await saveShared();
+      if (files.isNotEmpty && !recognized && mounted) {
+        final message = tr(
+          context,
+          "No web link was found in the shared content.",
+        );
+        setState(() => error = message);
+        if (workspaceReady) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
+        }
+      }
+      if (workspaceReady && mounted && shareInbox.pending.isNotEmpty) {
+        await saveShared();
+      }
       return true;
     } catch (e) {
-      if (mounted) setState(() => error = 'Could not retain shared link: $e');
+      if (mounted) {
+        setState(
+          () => error = tr(context, "Could not retain shared link: {v0}", [
+            errorText(context, e),
+          ]),
+        );
+      }
       return false;
     }
   }
@@ -275,7 +336,13 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
         unawaited(sync());
       }
     } catch (e) {
-      if (mounted) setState(() => error = 'Could not prepare article: $e');
+      if (mounted) {
+        setState(
+          () => error = tr(context, "Could not prepare article: {v0}", [
+            errorText(context, e),
+          ]),
+        );
+      }
     }
   }
 
@@ -300,8 +367,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
               SnackBar(
                 content: Text(
                   doc['extraction_status'] == 'ready'
-                      ? 'Link is in your library.'
-                      : 'Link saved. Preparing article…',
+                      ? tr(context, "Link is in your library.")
+                      : tr(context, "Link saved. Preparing article…"),
                 ),
               ),
             );
@@ -358,7 +425,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     if (repo == null) return;
     await repo!.sync();
     await refresh();
-    if (mounted) setState(() => error = repo!.syncError);
+    if (mounted && repo!.syncError != null) {
+      setState(() => error = repo!.syncError);
+    }
   }
 
   Future<void> act(Future<void> Function() action) async {
@@ -367,7 +436,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       await action();
       if (mounted) setState(() => error = null);
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = errorText(context, e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -393,10 +462,20 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> addExternalSource() async {
+    final source = await showDialog<Map<String, dynamic>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ExternalSourceDialog(repo: repo!),
+    );
+    await refresh();
+    if (source != null && mounted) await openDoc(source);
+  }
+
   Future<void> importFile() async {
     final result = await FilePicker.pickFile(
       type: FileType.custom,
-      allowedExtensions: ['pdf', 'epub', 'txt'],
+      allowedExtensions: ['pdf', 'epub', 'mobi', 'txt'],
     );
     final path = result?.path;
     if (path == null) return;
@@ -409,18 +488,47 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> openDoc(Map<String, dynamic> doc) async {
+  Future<void> openDoc(
+    Map<String, dynamic> doc, {
+    String? query,
+    Map? locator,
+  }) async {
     final repository = repo!;
+    if (doc['type'] == 'external') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => ExternalSourceNotebook(
+            repo: repository,
+            source: doc,
+            onAddToDocument: (note) => chooseDraft(context, repository, note),
+          ),
+        ),
+      );
+      await refresh();
+      return;
+    }
     try {
       await repository.store.setActiveReader(doc['id']);
     } catch (e) {
-      if (mounted) setState(() => error = 'Could not save active reader: $e');
+      if (mounted) {
+        setState(
+          () => error = tr(context, "Could not save active reader: {v0}", [
+            errorText(context, e),
+          ]),
+        );
+      }
     }
     if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => SourceReader(document: doc, repo: repository),
+        builder: (_) => SourceReader(
+          document: doc,
+          repo: repository,
+          initialSearch: query,
+          initialSearchLocator: locator,
+        ),
       ),
     );
     if (!mounted || !identical(repo, repository)) return;
@@ -459,34 +567,55 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   }
 
   Widget documentList(List<Map<String, dynamic>> values) => values.isEmpty
-      ? const Padding(
+      ? Padding(
           padding: EdgeInsets.all(35),
-          child: Text('Save a link or import a PDF to start reading.'),
+          child: Text(
+            tr(
+              context,
+              "Save a link or import a PDF, EPUB, MOBI or text file.",
+            ),
+          ),
         )
       : Column(
           children: values
               .map(
                 (d) => ListTile(
-                  leading: Icon(
-                    d['type'] == 'pdf'
-                        ? Icons.picture_as_pdf
-                        : Icons.article_outlined,
-                  ),
+                  leading: d['featured_image']?['data'] != null
+                      ? SizedBox(width: 48, child: FeaturedImage(d, height: 56))
+                      : Icon(
+                          d['type'] == 'external'
+                              ? Icons.menu_book_outlined
+                              : d['type'] == 'pdf'
+                              ? Icons.picture_as_pdf
+                              : Icons.article_outlined,
+                        ),
                   title: Text(
                     d['title'],
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                   subtitle: Text(
-                    (d['extraction_status'] == 'ready'
-                            ? '${d['reading_status']}'
-                            : '${d['extraction_status']}')
-                        .replaceAll('_', ' '),
+                    d['type'] == 'external'
+                        ? [
+                            tr(context, 'Source without a file'),
+                            if ((d['author'] ?? '').toString().isNotEmpty)
+                              d['author'],
+                          ].join(' · ')
+                        : statusLabel(
+                            context,
+                            '${d['extraction_status'] == 'ready' ? d['reading_status'] : d['extraction_status']}',
+                          ),
                   ),
                   onTap: () => openDoc(d),
                   trailing: PopupMenuButton<String>(
                     onSelected: (v) async {
+                      if (v == 'cover') {
+                        if (!mounted) return;
+                        await chooseFeaturedImage(context, repo!, d['id']);
+                        await refresh();
+                      }
                       if (v == 'export') {
+                        if (!mounted) return;
                         await exportDocument(context, repo!, d);
                       }
                       if (v == 'delete') {
@@ -494,6 +623,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                         if (!await confirmDeleteDocument(
                               context,
                               source: true,
+                              external: d['type'] == 'external',
                             ) ||
                             !mounted) {
                           return;
@@ -505,14 +635,25 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                         });
                       }
                     },
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
-                        value: 'export',
-                        child: Text('Export document'),
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: 'cover',
+                        child: Text(tr(context, 'Set featured image')),
                       ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
+                        value: 'export',
+                        child: Text(tr(context, "Export document")),
+                      ),
+                      PopupMenuItem(
                         value: 'delete',
-                        child: Text('Delete file and notes'),
+                        child: Text(
+                          tr(
+                            context,
+                            d['type'] == 'external'
+                                ? "Delete source and notes"
+                                : "Delete file and notes",
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -525,7 +666,13 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     if (loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    final labels = ['Home', 'Documents', 'Search', 'Collections', 'Library'];
+    final labels = [
+      tr(context, "Home"),
+      tr(context, "Documents"),
+      tr(context, "Search"),
+      tr(context, "Collections"),
+      tr(context, "Library"),
+    ];
     return PopScope(
       canPop: !addExpanded,
       onPopInvokedWithResult: (didPop, result) {
@@ -536,14 +683,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
           title: Text(labels[tab]),
           actions: [
             IconButton(
-              onPressed: busy ? null : importFile,
-              icon: const Icon(Icons.upload_file),
-              tooltip: 'Import PDF, EPUB or text',
-            ),
-            IconButton(
               onPressed: settings,
               icon: const Icon(Icons.settings_outlined),
-              tooltip: 'Settings',
+              tooltip: tr(context, "Settings"),
             ),
           ],
         ),
@@ -559,7 +701,11 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                   color: Theme.of(context).colorScheme.errorContainer,
                   child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Text('$error\nSaved edits remain in your outbox.'),
+                    child: Text(
+                      tr(context, "{v0}\nSaved edits remain in your outbox.", [
+                        error,
+                      ]),
+                    ),
                   ),
                 ),
               if (tab == 0)
@@ -576,31 +722,119 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                   onDocuments: () => setState(() => tab = 1),
                   onAddLink: addLink,
                   onImport: importFile,
+                  onAddExternalSource: addExternalSource,
                   busy: busy,
                 ),
-              if (tab == 1) ...[
-                FilledButton(
-                  onPressed: () => act(() async {
-                    await repo!.createDraft();
-                    await refresh();
-                  }),
-                  child: const Text('Create empty document'),
+              if (tab != 0) ...[
+                WorkspaceHeader(
+                  title: labels[tab],
+                  icon: [
+                    Icons.home_outlined,
+                    Icons.edit_document,
+                    Icons.search,
+                    Icons.folder_outlined,
+                    Icons.library_books_outlined,
+                  ][tab],
+                  actions: tab == 1
+                      ? FilledButton(
+                          onPressed: () => act(() async {
+                            await repo!.createDraft(
+                              title: tr(context, 'Untitled document'),
+                            );
+                            await refresh();
+                          }),
+                          child: Text(tr(context, "Create empty document")),
+                        )
+                      : null,
                 ),
-                Text('Drafts', style: Theme.of(context).textTheme.titleLarge),
+                if (tab == 2) const SizedBox(height: 24),
+              ],
+              if (tab == 1) ...[
+                WorkspaceSection(title: tr(context, 'Drafts')),
                 ...notes
                     .where((n) => n['metadata_json']?['kind'] == 'draft')
                     .map(
-                      (n) => ListTile(
-                        title: Text(n['title'] ?? 'Untitled document'),
-                        onTap: () => noteEditor(n),
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (value) async {
-                            if (value == 'export') {
-                              await exportDocument(context, repo!, n);
-                            }
-                            if (value == 'delete') {
-                              if (!mounted) return;
-                              if (!await confirmDeleteDocument(this.context) ||
+                      (n) => WorkspacePanel(
+                        child: ListTile(
+                          leading: const Icon(Icons.edit_document),
+                          title: Text(
+                            n['title'] ?? tr(context, "Untitled document"),
+                          ),
+                          subtitle: Text(
+                            noteSummary(n['body'] ?? ''),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => noteEditor(n),
+                          trailing: PopupMenuButton<String>(
+                            onSelected: (value) async {
+                              if (value == 'export') {
+                                await exportDocument(context, repo!, n);
+                              }
+                              if (value == 'delete') {
+                                if (!mounted) return;
+                                if (!await confirmDeleteDocument(
+                                      this.context,
+                                    ) ||
+                                    !mounted) {
+                                  return;
+                                }
+                                await act(() async {
+                                  await repo!.deleteNote(n);
+                                  await refresh();
+                                  unawaited(sync());
+                                });
+                              }
+                            },
+                            itemBuilder: (context) => [
+                              PopupMenuItem(
+                                value: 'export',
+                                child: Text(tr(context, "Export document")),
+                              ),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text(tr(context, "Delete document")),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                WorkspaceSection(title: tr(context, 'Source notebooks')),
+                Text(
+                  tr(
+                    context,
+                    "Open a source to take notes, with or without a file.",
+                  ),
+                ),
+                for (final doc in docs.where(
+                  (d) =>
+                      d['type'] == 'external' ||
+                      notes.any((n) => n['document_id'] == d['id']),
+                ))
+                  WorkspacePanel(
+                    child: ExpansionTile(
+                      leading: const Icon(Icons.menu_book_outlined),
+                      title: Text(tr(context, "{v0} — notes", [doc['title']])),
+                      children: [
+                        if (doc['type'] == 'external')
+                          TextButton.icon(
+                            onPressed: () => openDoc(doc),
+                            icon: const Icon(Icons.edit_note),
+                            label: Text(tr(context, 'Open notebook')),
+                          ),
+                        for (final n in notes.where(
+                          (n) => n['document_id'] == doc['id'],
+                        ))
+                          SourceNotebookEntry(
+                            note: n,
+                            onOpen: () => openDoc({
+                              ...doc,
+                              'open_passage_id':
+                                  n['metadata_json']?['source_reference']?['locator_json']?['passage_id'],
+                            }),
+                            onDelete: () async {
+                              if (!await confirmDeleteNote(context) ||
                                   !mounted) {
                                 return;
                               }
@@ -609,60 +843,16 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                                 await refresh();
                                 unawaited(sync());
                               });
-                            }
-                          },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(
-                              value: 'export',
-                              child: Text('Export document'),
-                            ),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Text('Delete document'),
-                            ),
-                          ],
-                        ),
-                      ),
+                            },
+                            onEdit: () => noteEditor(n),
+                            onAdd: () => chooseDraft(
+                              context,
+                              repo!,
+                              n,
+                            ).then((_) => refresh()),
+                          ),
+                      ],
                     ),
-                Text(
-                  'Source notebooks',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const Text('Select a passage in a source to add a note.'),
-                for (final doc in docs.where(
-                  (d) => notes.any((n) => n['document_id'] == d['id']),
-                ))
-                  ExpansionTile(
-                    title: Text("${doc['title']} — notes"),
-                    children: [
-                      for (final n in notes.where(
-                        (n) => n['document_id'] == doc['id'],
-                      ))
-                        SourceNotebookEntry(
-                          note: n,
-                          onOpen: () => openDoc({
-                            ...doc,
-                            'open_passage_id':
-                                n['metadata_json']?['source_reference']?['locator_json']?['passage_id'],
-                          }),
-                          onDelete: () async {
-                            if (!await confirmDeleteNote(context) || !mounted) {
-                              return;
-                            }
-                            await act(() async {
-                              await repo!.deleteNote(n);
-                              await refresh();
-                              unawaited(sync());
-                            });
-                          },
-                          onEdit: () => noteEditor(n),
-                          onAdd: () => chooseDraft(
-                            context,
-                            repo!,
-                            n,
-                          ).then((_) => refresh()),
-                        ),
-                    ],
                   ),
                 ...notes
                     .where(
@@ -671,93 +861,116 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                           n['metadata_json']?['kind'] != 'draft',
                     )
                     .map(
-                      (n) => ListTile(
-                        title: NoteBody(n['body']),
-                        subtitle: const Text('Existing note'),
-                        onTap: () => noteEditor(n),
+                      (n) => WorkspacePanel(
+                        child: ListTile(
+                          title: NoteBody(n['body']),
+                          subtitle: Text(tr(context, "Existing note")),
+                          onTap: () => noteEditor(n),
+                        ),
                       ),
                     ),
               ],
               if (tab == 2) ...[
                 TextField(
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     prefixIcon: Icon(Icons.search),
-                    hintText: 'Search downloaded sources and notes',
+                    hintText: tr(
+                      context,
+                      "Search downloaded sources and notes",
+                    ),
                   ),
                   onChanged: (q) async {
+                    searchQuery = q;
                     final result = await repo!.store.search(q);
-                    if (mounted) setState(() => searchResults = result);
+                    if (mounted && searchQuery == q) {
+                      setState(() => searchResults = result);
+                    }
                   },
                 ),
+                const SizedBox(height: 16),
                 ...searchResults.map(
-                  (r) => ListTile(
-                    title: Text(
-                      r['title'] ??
-                          r['body'] ??
-                          r['selected_text'] ??
-                          r['name'] ??
-                          '',
+                  (r) => WorkspacePanel(
+                    child: ListTile(
+                      title: Text(
+                        r['title'] ??
+                            r['body'] ??
+                            r['selected_text'] ??
+                            r['name'] ??
+                            '',
+                      ),
+                      subtitle: Text(statusLabel(context, r['entity'])),
+                      onTap: () {
+                        final id = r['entity'] == 'documents'
+                            ? r['id']
+                            : r['document_id'];
+                        final found = docs.where((d) => d['id'] == id);
+                        if (found.isNotEmpty) {
+                          openDoc(
+                            found.first,
+                            query: searchQuery,
+                            locator:
+                                r['locator_json'] ??
+                                r['metadata_json']?['source_reference']?['locator_json'],
+                          );
+                        } else if (r['entity'] == 'notes') {
+                          noteEditor(r);
+                        }
+                      },
                     ),
-                    subtitle: Text(r['entity']),
-                    onTap: () {
-                      final id = r['entity'] == 'documents'
-                          ? r['id']
-                          : r['document_id'];
-                      final found = docs.where((d) => d['id'] == id);
-                      if (found.isNotEmpty) openDoc(found.first);
-                    },
                   ),
                 ),
               ],
               if (tab == 4) ...[
-                Text(
-                  'All saved sources',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
+                WorkspaceSection(title: tr(context, 'All saved sources')),
                 DropdownButton<String>(
                   value: filter,
                   items: ['all', 'unread', 'reading', 'completed']
-                      .map((v) => DropdownMenuItem(value: v, child: Text(v)))
+                      .map(
+                        (v) => DropdownMenuItem(
+                          value: v,
+                          child: Text(statusLabel(context, v)),
+                        ),
+                      )
                       .toList(),
                   onChanged: (v) => setState(() => filter = v!),
                 ),
-                documentList(
-                  docs
-                      .where(
-                        (d) => filter == 'all' || d['reading_status'] == filter,
-                      )
-                      .toList(),
+                WorkspacePanel(
+                  child: documentList(
+                    docs
+                        .where(
+                          (d) =>
+                              filter == 'all' || d['reading_status'] == filter,
+                        )
+                        .toList(),
+                  ),
                 ),
-                const Divider(),
               ],
               if (tab == 3 || tab == 4) ...[
-                Row(
-                  children: [
-                    Text(
-                      'Collections',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const Spacer(),
-                    TextButton(
-                      onPressed: createCollection,
-                      child: const Text('New'),
-                    ),
-                  ],
+                WorkspaceSection(
+                  title: tr(context, 'Collections'),
+                  action: TextButton.icon(
+                    onPressed: createCollection,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: Text(tr(context, 'New')),
+                  ),
                 ),
                 ...collections.map(
-                  (c) => ExpansionTile(
-                    title: Text(c['name']),
-                    children: [
-                      documentList(
-                        docs
-                            .where(
-                              (d) => (d['collections'] as List? ?? []).any(
-                                (x) => x['id'] == c['id'],
-                              ),
-                            )
-                            .toList(),
-                      ),
-                    ],
+                  (c) => WorkspacePanel(
+                    child: ExpansionTile(
+                      leading: const Icon(Icons.folder_outlined),
+                      title: Text(c['name']),
+                      children: [
+                        documentList(
+                          docs
+                              .where(
+                                (d) => (d['collections'] as List? ?? []).any(
+                                  (x) => x['id'] == c['id'],
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -770,6 +983,18 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
           children: [
             if (addExpanded) ...[
               FloatingActionButton.extended(
+                heroTag: 'external-source',
+                onPressed: busy
+                    ? null
+                    : () {
+                        setState(() => addExpanded = false);
+                        addExternalSource();
+                      },
+                icon: const Icon(Icons.menu_book_outlined),
+                label: Text(tr(context, 'Source without a file')),
+              ),
+              const SizedBox(height: 12),
+              FloatingActionButton.extended(
                 heroTag: 'upload-document',
                 onPressed: busy
                     ? null
@@ -778,7 +1003,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                         importFile();
                       },
                 icon: const Icon(Icons.upload_file),
-                label: const Text('Upload Document'),
+                label: Text(tr(context, "Upload Document")),
               ),
               const SizedBox(height: 12),
               FloatingActionButton.extended(
@@ -790,14 +1015,14 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                         addLink();
                       },
                 icon: const Icon(Icons.link),
-                label: const Text('Save Link'),
+                label: Text(tr(context, "Save Link")),
               ),
               const SizedBox(height: 12),
             ],
             FloatingActionButton(
               tooltip: addExpanded
-                  ? 'Close add actions'
-                  : 'Add document or link',
+                  ? tr(context, "Close add actions")
+                  : tr(context, "Add document or link"),
               onPressed: busy
                   ? null
                   : () => setState(() => addExpanded = !addExpanded),
@@ -811,23 +1036,26 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
             tab = v;
             addExpanded = false;
           }),
-          destinations: const [
+          destinations: [
             NavigationDestination(
               icon: Icon(Icons.home_outlined),
-              label: 'Home',
+              label: tr(context, "Home"),
             ),
             NavigationDestination(
               icon: Icon(Icons.edit_document),
-              label: 'Documents',
+              label: tr(context, "Documents"),
             ),
-            NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
+            NavigationDestination(
+              icon: Icon(Icons.search),
+              label: tr(context, "Search"),
+            ),
             NavigationDestination(
               icon: Icon(Icons.folder_outlined),
-              label: 'Collections',
+              label: tr(context, "Collections"),
             ),
             NavigationDestination(
               icon: Icon(Icons.library_books_outlined),
-              label: 'Library',
+              label: tr(context, "Library"),
             ),
           ],
         ),
@@ -844,6 +1072,10 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       pendingShares: shareInbox.pending,
     );
     await saveDocumentExport(
+      dialogTitle: translate(
+        appLanguage.effectiveLocale.languageCode,
+        'Export all local data',
+      ),
       fileName: 'reading-workspace.zip',
       format: 'zip',
       bytes: bytes,
@@ -852,39 +1084,42 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
   Future<void> importBackup() => act(() async {
     final result = await FilePicker.pickFile(
-      dialogTitle: 'Import local backup',
+      dialogTitle: tr(context, "Import local backup"),
       type: FileType.custom,
       allowedExtensions: ['zip'],
     );
-    if (result == null) return;
+    if (result == null || !mounted) return;
     final selectedPath = result.path;
     if (selectedPath == null) {
-      throw StateError('The selected backup is unavailable.');
+      throw StateError(tr(context, "The selected backup is unavailable."));
     }
     final file = File(selectedPath);
-    if (await file.length() > LocalBackup.maxBytes) {
-      throw const FormatException('Backup must be at most 256 MiB.');
+    final size = await file.length();
+    if (!mounted) return;
+    if (size > LocalBackup.maxBytes) {
+      throw FormatException(tr(context, "Backup must be at most 256 MiB."));
     }
     final bytes = await file.readAsBytes();
     final backup = LocalBackup.decode(bytes);
     if (!mounted) return;
     final accepted = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Open this backup?'),
-        content: const Text(
-          'The backup opens as a separate local workspace with its files, notes '
-          'and settings. Your current workspace is kept. You can open it again '
-          'from Settings → Open a previous local workspace.',
+      builder: (context) => AlertDialog(
+        title: Text(tr(context, "Open this backup?")),
+        content: Text(
+          tr(
+            context,
+            "The backup opens as a separate local workspace with its files, notes and settings. Your current workspace is kept. You can open it again from Settings → Open a previous local workspace.",
+          ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr(context, "Cancel")),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Import'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr(context, "Import")),
           ),
         ],
       ),
@@ -965,25 +1200,29 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     if (!mounted) return;
     final selected = await showDialog<String>(
       context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('Previous local workspaces'),
+      builder: (context) => SimpleDialog(
+        title: Text(tr(context, "Previous local workspaces")),
         children: [
           if (paths.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.all(24),
-              child: Text('No previous workspaces.'),
+              child: Text(tr(context, "No previous workspaces.")),
             ),
           for (var i = 0; i < paths.length; i++)
             SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, paths[i]),
-              child: Text('Local workspace ${i + 1}'),
+              onPressed: () => Navigator.pop(context, paths[i]),
+              child: Text(tr(context, "Local workspace {v0}", [i + 1])),
             ),
         ],
       ),
     );
     if (selected != null) {
-      if (!await File(selected).exists()) {
-        throw StateError('This local workspace is no longer available.');
+      final exists = await File(selected).exists();
+      if (!mounted) return;
+      if (!exists) {
+        throw StateError(
+          tr(context, "This local workspace is no longer available."),
+        );
       }
       await activateWorkspace(await LocalStore.open(0, databasePath: selected));
     }
@@ -999,7 +1238,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => SafeArea(
+      builder: (context) => SafeArea(
         child: SingleChildScrollView(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -1007,59 +1246,79 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                WorkspaceHeader(
+                  title: tr(context, 'Settings'),
+                  icon: Icons.settings_outlined,
+                ),
+                const SizedBox(height: 24),
                 ValueListenableBuilder<ThemeMode>(
                   valueListenable: appAppearance,
                   builder: (context, mode, _) => SwitchListTile(
-                    title: const Text('Dark theme'),
+                    title: Text(tr(context, "Dark theme")),
                     secondary: const Icon(Icons.dark_mode_outlined),
                     value: mode == ThemeMode.dark,
                     onChanged: (_) async {
                       try {
                         await appAppearance.toggle();
                       } catch (e) {
-                        if (ctx.mounted) {
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            SnackBar(content: Text('Could not save theme: $e')),
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                tr(context, "Could not save theme: {v0}", [
+                                  errorText(context, e),
+                                ]),
+                              ),
+                            ),
                           );
                         }
                       }
                     },
                   ),
                 ),
+                const AppLanguageSetting(),
+                ListTile(
+                  leading: const Icon(Icons.download_outlined),
+                  title: Text(tr(context, 'Offline reading voices')),
+                  onTap: () => showVoicePacks(context),
+                ),
                 DictationLanguageSetting(preferences: dictationLanguage),
                 ReaderAppearancePanel(store: repo!.store),
                 ReadingPreferencesPanel(store: repo!.store),
                 const Divider(height: 32),
-                Text('Local data', style: Theme.of(ctx).textTheme.titleLarge),
-                const Text(
-                  'Your reading, files and notes are stored on this device.',
+                WorkspaceSection(title: tr(context, 'Local data')),
+                Text(
+                  tr(
+                    context,
+                    "Your reading, files and notes are stored on this device.",
+                  ),
                 ),
                 TextButton(
                   onPressed: busy
                       ? null
                       : () {
-                          Navigator.pop(ctx);
+                          Navigator.pop(context);
                           exportBackup();
                         },
-                  child: const Text('Export all local data'),
+                  child: Text(tr(context, "Export all local data")),
                 ),
                 TextButton(
                   onPressed: busy
                       ? null
                       : () {
-                          Navigator.pop(ctx);
+                          Navigator.pop(context);
                           importBackup();
                         },
-                  child: const Text('Import local backup'),
+                  child: Text(tr(context, "Import local backup")),
                 ),
                 TextButton(
                   onPressed: busy
                       ? null
                       : () {
-                          Navigator.pop(ctx);
+                          Navigator.pop(context);
                           previousWorkspaces();
                         },
-                  child: const Text('Open a previous local workspace'),
+                  child: Text(tr(context, "Open a previous local workspace")),
                 ),
               ],
             ),
@@ -1074,11 +1333,15 @@ class SourceReader extends StatefulWidget {
   final Map<String, dynamic> document;
   final WorkspaceRepository repo;
   final SpeechTransport? speechTransport;
+  final String? initialSearch;
+  final Map? initialSearchLocator;
   const SourceReader({
     super.key,
     required this.document,
     required this.repo,
     this.speechTransport,
+    this.initialSearch,
+    this.initialSearchLocator,
   });
   @override
   State<SourceReader> createState() => _SourceReaderState();
@@ -1166,7 +1429,11 @@ class _SourceReaderState extends State<SourceReader>
       doc['id'],
       onError: (e) {
         if (mounted) {
-          setState(() => error = 'Could not save reading position: $e');
+          setState(
+            () => error = tr(context, "Could not save reading position: {v0}", [
+              e,
+            ]),
+          );
         }
       },
     );
@@ -1250,7 +1517,7 @@ class _SourceReaderState extends State<SourceReader>
         final bytes = await widget.repo.download(doc['id']);
         if (mounted) setState(() => pdf = bytes);
       } catch (e) {
-        if (mounted) setState(() => error = e.toString());
+        if (mounted) setState(() => error = errorText(context, e));
       }
     }
     if (restorePosition) {
@@ -1269,7 +1536,46 @@ class _SourceReaderState extends State<SourceReader>
       ].whereType<String>().where(passageIndices.containsKey).firstOrNull;
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
-        if (target != null) {
+        final query = widget.initialSearch;
+        final locator = widget.initialSearchLocator;
+        final displays = {
+          if ((query?.trim().isNotEmpty ?? false) || locator != null)
+            for (final p in passages) p['id'] as String: passageDisplay(p),
+        };
+        var matches = query == null
+            ? <ReaderOccurrence>[]
+            : findReaderOccurrences(displays, query);
+        // General search is token/prefix based; prefer the literal phrase,
+        // falling back to the first matching query token in the source.
+        if (matches.isEmpty && query != null) {
+          for (final token in RegExp(
+            r'[\p{L}\p{N}]+',
+            unicode: true,
+          ).allMatches(query)) {
+            matches = findReaderOccurrences(displays, token.group(0)!);
+            if (matches.isNotEmpty) break;
+          }
+        }
+        ReaderOccurrence? match =
+            matches
+                .where((m) => m.passageId == locator?['passage_id'])
+                .firstOrNull ??
+            matches.firstOrNull;
+        if (match == null &&
+            locator?['start'] is int &&
+            locator?['end'] is int) {
+          final id = locator!['passage_id'];
+          final range = displays[id]?.displayRange(
+            locator['start'],
+            locator['end'],
+          );
+          if (range != null) {
+            match = ReaderOccurrence(id, range.start, range.end, '');
+          }
+        }
+        if (match != null) {
+          await showSearchOccurrence(match);
+        } else if (target != null) {
           readingFraction = explicit == null && target == savedPassage
               ? (saved?['fraction'] as num? ?? 0).toDouble()
               : 0;
@@ -1316,7 +1622,7 @@ class _SourceReaderState extends State<SourceReader>
       await load();
       unawaited(widget.repo.sync());
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = errorText(context, e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -1502,14 +1808,16 @@ class _SourceReaderState extends State<SourceReader>
           onSave: (transcript) async {
             if (saved != null) return;
             repository.editable();
+            final changedMessage = tr(
+              context,
+              'Source or workspace changed; transcription is retained.',
+            );
             final current = await repository.store.get('documents', documentId);
             if (!mounted ||
                 !identical(widget.repo, repository) ||
                 current == null ||
                 current['content_hash'] != sourceHash) {
-              throw StateError(
-                'Source or workspace changed; transcription is retained.',
-              );
+              throw StateError(changedMessage);
             }
             saved = await repository.createNote(
               voiceNoteBody(transcript),
@@ -1598,16 +1906,16 @@ class _SourceReaderState extends State<SourceReader>
     if (noteText.text == (editingNote?['body'] ?? '')) return true;
     return await showDialog<bool>(
           context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Discard unsaved note changes?'),
+          builder: (context) => AlertDialog(
+            title: Text(tr(context, "Discard unsaved note changes?")),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Keep writing'),
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(tr(context, "Keep writing")),
               ),
               TextButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Discard'),
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(tr(context, "Discard")),
               ),
             ],
           ),
@@ -1648,7 +1956,13 @@ class _SourceReaderState extends State<SourceReader>
       await load();
       unawaited(widget.repo.sync());
     } catch (e) {
-      if (mounted) setState(() => editorError = 'Could not delete note: $e');
+      if (mounted) {
+        setState(
+          () => editorError = tr(context, "Could not delete note: {v0}", [
+            errorText(context, e),
+          ]),
+        );
+      }
     } finally {
       if (mounted) setState(() => noteSaving = false);
     }
@@ -1708,6 +2022,7 @@ class _SourceReaderState extends State<SourceReader>
         valueListenable: currentPassage,
         builder: (context, value, child) {
           final nearby = positionNotes;
+          final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
           return Drawer(
             width: MediaQuery.sizeOf(context).width.clamp(0, 440).toDouble(),
             backgroundColor: Theme.of(context).colorScheme.surface,
@@ -1719,129 +2034,162 @@ class _SourceReaderState extends State<SourceReader>
                 child: Column(
                   children: [
                     Expanded(
-                      child: ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'All source notes',
-                                  style: Theme.of(context).textTheme.titleLarge,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    keyboardOpen
+                                        ? tr(
+                                            context,
+                                            editingNote == null
+                                                ? "New note"
+                                                : "Editing note",
+                                          )
+                                        : tr(context, "All source notes"),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge,
+                                  ),
                                 ),
-                              ),
-                              IconButton(
-                                tooltip: 'Close editor',
-                                onPressed: noteSaving
-                                    ? null
-                                    : () => readerKey.currentState
-                                          ?.closeEndDrawer(),
-                                icon: const Icon(Icons.close),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            'At the current reading position',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          if (nearby.isEmpty)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 16),
-                              child: Text('No notes at this position.'),
-                            )
-                          else
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxHeight:
-                                    MediaQuery.sizeOf(context).height * .22,
-                              ),
-                              child: ListView.builder(
-                                shrinkWrap: true,
-                                itemCount: nearby.length,
-                                itemBuilder: (context, index) {
-                                  final n = nearby[index];
-                                  return ListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    selected: editingNote?['id'] == n['id'],
-                                    title: Text(
-                                      noteSummary(n['body']),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    trailing: IconButton(
-                                      tooltip: 'Delete note',
-                                      icon: const Icon(Icons.delete_outline),
-                                      onPressed: noteSaving
-                                          ? null
-                                          : () => deleteSourceNote(n),
-                                    ),
-                                    onTap: noteSaving
-                                        ? null
-                                        : () => editSourceNote(n),
-                                  );
-                                },
-                              ),
-                            ),
-                          const Divider(),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  editingNote == null
-                                      ? 'New note'
-                                      : 'Editing note',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium,
-                                ),
-                              ),
-                              if (editingNote != null ||
-                                  noteText.text.isNotEmpty)
-                                TextButton(
+                                IconButton(
+                                  tooltip: tr(context, "Close editor"),
                                   onPressed: noteSaving
                                       ? null
-                                      : () async {
-                                          if (!await mayReplaceNote() ||
-                                              !mounted) {
-                                            return;
-                                          }
-                                          noteBuffers.remove(bufferKey());
-                                          editingNote = null;
-                                          noteText.clear();
-                                          editorError = null;
-                                          openNotes();
-                                        },
-                                  child: const Text('New note here'),
+                                      : () => readerKey.currentState
+                                            ?.closeEndDrawer(),
+                                  icon: const Icon(Icons.close),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              doc['title'] as String,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            if (!keyboardOpen) ...[
+                              Text(
+                                tr(context, "At the current reading position"),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              if (nearby.isEmpty)
+                                Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 16),
+                                  child: Text(
+                                    tr(context, "No notes at this position."),
+                                  ),
+                                )
+                              else
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight:
+                                        MediaQuery.sizeOf(context).height * .14,
+                                  ),
+                                  child: ListView.builder(
+                                    shrinkWrap: true,
+                                    itemCount: nearby.length,
+                                    itemBuilder: (context, index) {
+                                      final n = nearby[index];
+                                      return ListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        selected: editingNote?['id'] == n['id'],
+                                        title: Text(
+                                          noteSummary(n['body']),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        trailing: IconButton(
+                                          tooltip: tr(context, "Delete note"),
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                          ),
+                                          onPressed: noteSaving
+                                              ? null
+                                              : () => deleteSourceNote(n),
+                                        ),
+                                        onTap: noteSaving
+                                            ? null
+                                            : () => editSourceNote(n),
+                                      );
+                                    },
+                                  ),
                                 ),
                             ],
-                          ),
-                          if (editingNote != null)
-                            NoteReferenceButton(
-                              reference: Map<String, dynamic>.from(
-                                editingNote!['metadata_json']?['source_reference'] ??
-                                    {},
+                            const Divider(),
+                            if (!keyboardOpen)
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      editingNote == null
+                                          ? tr(context, "New note")
+                                          : tr(context, "Editing note"),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium,
+                                    ),
+                                  ),
+                                  if (editingNote != null ||
+                                      noteText.text.isNotEmpty)
+                                    TextButton(
+                                      onPressed: noteSaving
+                                          ? null
+                                          : () async {
+                                              if (!await mayReplaceNote() ||
+                                                  !mounted) {
+                                                return;
+                                              }
+                                              noteBuffers.remove(bufferKey());
+                                              editingNote = null;
+                                              noteText.clear();
+                                              editorError = null;
+                                              openNotes();
+                                            },
+                                      child: Text(tr(context, "New note here")),
+                                    ),
+                                ],
                               ),
-                              onOpenSource: () {
-                                readerKey.currentState?.closeEndDrawer();
-                                final locator =
-                                    editingNote?['metadata_json']?['source_reference']?['locator_json'];
-                                if (locator?['passage_id'] != null) {
-                                  jump(locator['passage_id']);
-                                }
-                              },
+                            if (editingNote != null)
+                              NoteReferenceButton(
+                                reference: Map<String, dynamic>.from(
+                                  editingNote!['metadata_json']?['source_reference'] ??
+                                      {},
+                                ),
+                                onOpenSource: () {
+                                  readerKey.currentState?.closeEndDrawer();
+                                  final locator =
+                                      editingNote?['metadata_json']?['source_reference']?['locator_json'];
+                                  if (locator?['passage_id'] != null) {
+                                    jump(locator['passage_id']);
+                                  }
+                                },
+                              ),
+                            if (editorError != null)
+                              Text(
+                                editorError!,
+                                semanticsLabel: tr(
+                                  context,
+                                  "Note save error: {v0}",
+                                  [editorError],
+                                ),
+                              ),
+                            Expanded(
+                              child: NoteTextEditor(
+                                expands: true,
+                                controller: noteText,
+                                beforeDictation: () async =>
+                                    widget.repo.editable(),
+                                label: tr(context, "Source note"),
+                                enabled: !noteSaving,
+                              ),
                             ),
-                          if (editorError != null)
-                            Text(
-                              editorError!,
-                              semanticsLabel: 'Note save error: $editorError',
-                            ),
-                          NoteTextEditor(
-                            controller: noteText,
-                            beforeDictation: () async => widget.repo.editable(),
-                            label: 'Source note',
-                            enabled: !noteSaving,
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                     Padding(
@@ -1859,16 +2207,16 @@ class _SourceReaderState extends State<SourceReader>
                                   : saveSourceNote,
                               child: Text(
                                 noteSaving
-                                    ? 'Saving…'
+                                    ? tr(context, "Saving…")
                                     : editingNote == null
-                                    ? 'Save note'
-                                    : 'Update note',
+                                    ? tr(context, "Save note")
+                                    : tr(context, "Update note"),
                               ),
                             ),
                           ),
                           if (editingNote != null)
                             IconButton(
-                              tooltip: 'Delete note',
+                              tooltip: tr(context, "Delete note"),
                               color: Theme.of(context).colorScheme.error,
                               onPressed: noteSaving
                                   ? null
@@ -1891,7 +2239,7 @@ class _SourceReaderState extends State<SourceReader>
                                         );
                                       }
                                     },
-                              child: const Text('Add to document'),
+                              child: Text(tr(context, "Add to document")),
                             ),
                           ),
                         ],
@@ -1907,17 +2255,19 @@ class _SourceReaderState extends State<SourceReader>
     ),
   );
 
-  ReaderText passageDisplay(Map<String, dynamic> p) => ReaderText(
-    p['text'] as String,
-    pdf: doc['type'] == 'pdf',
-    omitted:
-        pageMargins?.omitted(
-          p['id'] as String,
-          hideHeaders: readingPreferences.hideHeaders,
-          hideFooters: readingPreferences.hideFooters,
-        ) ??
-        const [],
-  );
+  ReaderText passageDisplay(Map<String, dynamic> p, {bool forSpeech = false}) =>
+      ReaderText(
+        p['text'] as String,
+        pdf: doc['type'] == 'pdf',
+        reflow: forSpeech && doc['type'] == 'pdf',
+        omitted:
+            pageMargins?.omitted(
+              p['id'] as String,
+              hideHeaders: readingPreferences.hideHeaders,
+              hideFooters: readingPreferences.hideFooters,
+            ) ??
+            const [],
+      );
 
   TextStyle readerPassageStyle(Map<String, dynamic> p) {
     final heading = RegExp(r'^h[1-6]$').hasMatch('${p['type']}');
@@ -2051,7 +2401,7 @@ class _SourceReaderState extends State<SourceReader>
               },
             ),
             ContextMenuButtonItem(
-              label: 'Add note',
+              label: tr(context, "Add note"),
               onPressed: () {
                 final selection = state.textEditingValue.selection;
                 if (selection.isCollapsed) return;
@@ -2070,7 +2420,9 @@ class _SourceReaderState extends State<SourceReader>
               },
             ),
             ContextMenuButtonItem(
-              label: alreadyHighlighted ? 'Remove highlight' : 'Highlight',
+              label: alreadyHighlighted
+                  ? tr(context, "Remove highlight")
+                  : tr(context, "Highlight"),
               onPressed: () {
                 final selection = state.textEditingValue.selection;
                 if (selection.isCollapsed) return;
@@ -2105,6 +2457,7 @@ class _SourceReaderState extends State<SourceReader>
       header: isHeading,
       child: ReaderAnnotations(
         selectable: selectable,
+        links: readerLinks(p, display, start, end),
         annotations: annotations,
         searchRange: selected ? (start: from, end: to) : null,
         focusRange: focusRange,
@@ -2128,6 +2481,10 @@ class _SourceReaderState extends State<SourceReader>
       ),
     );
     if (!mounted || result == null) return;
+    await showSearchOccurrence(result);
+  }
+
+  Future<void> showSearchOccurrence(ReaderOccurrence result) async {
     final p = passages[passageIndices[result.passageId]!];
     final display = passageDisplay(p);
     setState(() => searchTarget = result);
@@ -2166,6 +2523,7 @@ class _SourceReaderState extends State<SourceReader>
 
   Future<void> readingSettings() async {
     pauseVisualReading();
+    var openSearch = false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -2186,21 +2544,33 @@ class _SourceReaderState extends State<SourceReader>
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Reader settings',
+                          tr(context, "Reader settings"),
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Close reader settings',
+                        tooltip: tr(context, "Close reader settings"),
                         icon: const Icon(Icons.close),
                         onPressed: () => Navigator.pop(context),
                       ),
                     ],
                   ),
+                  ListTile(
+                    leading: const Icon(Icons.image_outlined),
+                    title: Text(tr(context, 'Set featured image')),
+                    onTap: () async {
+                      await chooseFeaturedImage(
+                        context,
+                        widget.repo,
+                        doc['id'],
+                      );
+                      await load();
+                    },
+                  ),
                   ValueListenableBuilder<ThemeMode>(
                     valueListenable: appAppearance,
                     builder: (context, mode, _) => SwitchListTile(
-                      title: const Text('Dark theme'),
+                      title: Text(tr(context, "Dark theme")),
                       secondary: const Icon(Icons.dark_mode_outlined),
                       value: mode == ThemeMode.dark,
                       onChanged: (_) async {
@@ -2208,18 +2578,24 @@ class _SourceReaderState extends State<SourceReader>
                           await appAppearance.toggle();
                         } catch (e) {
                           if (mounted) {
-                            setState(() => error = 'Could not save theme: $e');
+                            setState(
+                              () => error = tr(
+                                context,
+                                "Could not save theme: {v0}",
+                                [errorText(context, e)],
+                              ),
+                            );
                           }
                         }
                       },
                     ),
                   ),
-                  const ListTile(
+                  ListTile(
                     leading: Icon(Icons.chrome_reader_mode_outlined),
-                    title: Text('Reading mode'),
+                    title: Text(tr(context, "Reading mode")),
                   ),
                   SwitchListTile(
-                    title: const Text('Vertical scrolling'),
+                    title: Text(tr(context, "Vertical scrolling")),
                     secondary: const Icon(Icons.swap_vert),
                     value: readerMode == 'scroll',
                     onChanged: (v) async {
@@ -2229,7 +2605,7 @@ class _SourceReaderState extends State<SourceReader>
                     },
                   ),
                   SwitchListTile(
-                    title: const Text('Page turning'),
+                    title: Text(tr(context, "Page turning")),
                     secondary: const Icon(Icons.auto_stories_outlined),
                     value: pageMode,
                     onChanged: (v) async {
@@ -2238,10 +2614,10 @@ class _SourceReaderState extends State<SourceReader>
                     },
                   ),
                   SwitchListTile(
-                    title: const Text('Speed reading'),
+                    title: Text(tr(context, "Speed reading")),
                     secondary: const Icon(Icons.speed),
-                    subtitle: const Text(
-                      'One word at a time · adjustable speed',
+                    subtitle: Text(
+                      tr(context, "One word at a time · adjustable speed"),
                     ),
                     value: speedMode,
                     onChanged: (v) async {
@@ -2250,10 +2626,10 @@ class _SourceReaderState extends State<SourceReader>
                     },
                   ),
                   SwitchListTile(
-                    title: const Text('Guided reading'),
+                    title: Text(tr(context, "Guided reading")),
                     secondary: const Icon(Icons.highlight_alt),
-                    subtitle: const Text(
-                      'Follow highlighted sentences or lines',
+                    subtitle: Text(
+                      tr(context, "Follow highlighted sentences or lines"),
                     ),
                     value: guidedMode,
                     onChanged: (v) async {
@@ -2270,17 +2646,17 @@ class _SourceReaderState extends State<SourceReader>
                     }),
                   ),
                   ListTile(
-                    title: const Text('Find in text'),
+                    title: Text(tr(context, "Find in text")),
                     leading: const Icon(Icons.search),
                     onTap: passages.isEmpty
                         ? null
                         : () {
+                            openSearch = true;
                             Navigator.pop(context);
-                            findInText();
                           },
                   ),
                   ListTile(
-                    title: const Text('Collections and tags'),
+                    title: Text(tr(context, "Collections and tags")),
                     leading: const Icon(Icons.folder_outlined),
                     onTap: () {
                       Navigator.pop(context);
@@ -2288,7 +2664,7 @@ class _SourceReaderState extends State<SourceReader>
                     },
                   ),
                   ListTile(
-                    title: const Text('Audio settings'),
+                    title: Text(tr(context, "Audio settings")),
                     leading: const Icon(Icons.settings_voice),
                     onTap: () async {
                       Navigator.pop(context);
@@ -2307,7 +2683,7 @@ class _SourceReaderState extends State<SourceReader>
                   ),
                   ReadingPreferencesPanel(store: widget.repo.store),
                   ListTile(
-                    title: const Text('Delete file and notes'),
+                    title: Text(tr(context, "Delete file and notes")),
                     leading: const Icon(Icons.delete_outline),
                     onTap: () async {
                       Navigator.pop(context);
@@ -2323,7 +2699,13 @@ class _SourceReaderState extends State<SourceReader>
                         if (mounted) Navigator.pop(this.context);
                       } catch (e) {
                         if (mounted) {
-                          setState(() => error = 'Could not delete source: $e');
+                          setState(
+                            () => error = tr(
+                              context,
+                              "Could not delete source: {v0}",
+                              [errorText(context, e)],
+                            ),
+                          );
                         }
                       }
                     },
@@ -2356,9 +2738,15 @@ class _SourceReaderState extends State<SourceReader>
       });
     } catch (e) {
       if (mounted) {
-        setState(() => error = 'Could not load reading settings: $e');
+        setState(
+          () => error = tr(context, "Could not load reading settings: {v0}", [
+            errorText(context, e),
+          ]),
+        );
       }
     }
+    // Finish refreshing settings before search can install a new match.
+    if (mounted && openSearch) await findInText();
   }
 
   Future<void> changeReadingMode(String mode) async {
@@ -2406,7 +2794,13 @@ class _SourceReaderState extends State<SourceReader>
     try {
       await widget.repo.store.setMeta('reader_mode', mode);
     } catch (e) {
-      if (mounted) setState(() => error = 'Could not save reading mode: $e');
+      if (mounted) {
+        setState(
+          () => error = tr(context, "Could not save reading mode: {v0}", [
+            errorText(context, e),
+          ]),
+        );
+      }
     }
   }
 
@@ -2478,8 +2872,10 @@ class _SourceReaderState extends State<SourceReader>
                 tooltip: noteActionsExpanded
                     ? SpeechCopy().text('close_note_actions')
                     : positionNotes.isEmpty
-                    ? 'Add note here'
-                    : 'Notes here (${positionNotes.length}) or add note',
+                    ? tr(context, "Add note here")
+                    : tr(context, "Notes here ({v0}) or add note", [
+                        positionNotes.length,
+                      ]),
                 onPressed: passages.isEmpty || capturingVoiceNote
                     ? null
                     : () {
@@ -2504,7 +2900,7 @@ class _SourceReaderState extends State<SourceReader>
               transport: widget.speechTransport,
               document: doc,
               passages: passages,
-              display: passageDisplay,
+              display: (p) => passageDisplay(p, forSpeech: true),
               startPassage: listeningPassage,
               startOffset: listeningOffset,
               currentPassage: () => activePassage,
@@ -2538,7 +2934,7 @@ class _SourceReaderState extends State<SourceReader>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Slider(
-                        label: 'Reading position',
+                        label: tr(context, "Reading position"),
                         min: 0,
                         max: (passages.length - 1)
                             .clamp(1, double.infinity)
@@ -2562,7 +2958,11 @@ class _SourceReaderState extends State<SourceReader>
                                 },
                                 child: Text(
                                   '● ${i + 1}',
-                                  semanticsLabel: 'Notes at passage ${i + 1}',
+                                  semanticsLabel: tr(
+                                    context,
+                                    "Notes at passage {v0}",
+                                    [i + 1],
+                                  ),
                                 ),
                               ),
                           ],
@@ -2578,7 +2978,7 @@ class _SourceReaderState extends State<SourceReader>
         title: Text(doc['title'], maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
-            tooltip: 'Export document',
+            tooltip: tr(context, "Export document"),
             icon: const Icon(Icons.file_download_outlined),
             onPressed: () {
               pauseVisualReading();
@@ -2601,7 +3001,7 @@ class _SourceReaderState extends State<SourceReader>
           ),
           IconButton(
             onPressed: readingSettings,
-            tooltip: 'Reading settings',
+            tooltip: tr(context, "Reading settings"),
             icon: const Icon(Icons.settings_outlined),
           ),
         ],
@@ -2650,8 +3050,11 @@ class _SourceReaderState extends State<SourceReader>
                       } catch (e) {
                         if (mounted) {
                           setState(
-                            () => error =
-                                'Could not save guided reading speed: $e',
+                            () => error = tr(
+                              context,
+                              "Could not save guided reading speed: {v0}",
+                              [errorText(context, e)],
+                            ),
                           );
                         }
                       }
@@ -2666,8 +3069,11 @@ class _SourceReaderState extends State<SourceReader>
                       } catch (e) {
                         if (mounted) {
                           setState(
-                            () => error =
-                                'Could not save guided reading mode: $e',
+                            () => error = tr(
+                              context,
+                              "Could not save guided reading mode: {v0}",
+                              [errorText(context, e)],
+                            ),
                           );
                         }
                       }
@@ -2711,7 +3117,11 @@ class _SourceReaderState extends State<SourceReader>
                       } catch (e) {
                         if (mounted) {
                           setState(
-                            () => error = 'Could not save reading speed: $e',
+                            () => error = tr(
+                              context,
+                              "Could not save reading speed: {v0}",
+                              [errorText(context, e)],
+                            ),
                           );
                         }
                       }
@@ -2732,7 +3142,7 @@ class _SourceReaderState extends State<SourceReader>
                     }
                     return TextButton.icon(
                       icon: const Icon(Icons.image_outlined),
-                      label: const Text('Images and links'),
+                      label: Text(tr(context, "Images")),
                       onPressed: () => showModalBottomSheet<void>(
                         context: context,
                         isScrollControlled: true,
@@ -2797,6 +3207,7 @@ class _SourceReaderState extends State<SourceReader>
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          FeaturedImage(doc, height: 220),
                           if (doc['author'] != null || doc['publisher'] != null)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 12),
@@ -2839,7 +3250,9 @@ class _SourceReaderState extends State<SourceReader>
                                 Uri.parse(doc['original_url']),
                                 mode: LaunchMode.externalApplication,
                               ),
-                              child: const Text('Open original source ↗'),
+                              child: Text(
+                                tr(context, "Open original source ↗"),
+                              ),
                             ),
                           if (error != null)
                             Text(
@@ -2851,8 +3264,11 @@ class _SourceReaderState extends State<SourceReader>
                             'queued',
                             'processing',
                           ].contains(doc['extraction_status']))
-                            const Text(
-                              'Saved. Readable content will be prepared when online.',
+                            Text(
+                              tr(
+                                context,
+                                "Saved. Readable content will be prepared when online.",
+                              ),
                             ),
                           if ([
                             'failed',
@@ -2862,19 +3278,28 @@ class _SourceReaderState extends State<SourceReader>
                             Column(
                               children: [
                                 Text(
-                                  'Content ${doc['extraction_status']}. ${doc['extraction_error_code'] ?? ''}',
+                                  tr(context, "Content {v0}. {v1}", [
+                                    statusLabel(
+                                      context,
+                                      '${doc['extraction_status']}',
+                                    ),
+                                    errorText(
+                                      context,
+                                      doc['extraction_error_code'] ?? '',
+                                    ),
+                                  ]),
                                 ),
                                 TextButton(
                                   onPressed: () => act(() async {
                                     await widget.repo.retryLocal(doc);
                                   }),
-                                  child: const Text('Retry extraction'),
+                                  child: Text(tr(context, "Retry extraction")),
                                 ),
                               ],
                             ),
                           if (pdf != null) ...[
                             Text(
-                              'Original PDF',
+                              tr(context, "Original PDF"),
                               style: TextStyle(
                                 color: dark
                                     ? const Color(0xffc2cebe)
@@ -2891,7 +3316,7 @@ class _SourceReaderState extends State<SourceReader>
                             ),
                             TextButton.icon(
                               icon: const Icon(Icons.fullscreen),
-                              label: const Text('Read PDF full screen'),
+                              label: Text(tr(context, "Read PDF full screen")),
                               onPressed: () => Navigator.of(context).push(
                                 MaterialPageRoute<void>(
                                   builder: (_) => Scaffold(
@@ -2908,7 +3333,7 @@ class _SourceReaderState extends State<SourceReader>
                           if (doc['type'] == 'pdf' && passages.isNotEmpty) ...[
                             const SizedBox(height: 32),
                             Text(
-                              'Extracted text',
+                              tr(context, "Extracted text"),
                               style: TextStyle(
                                 fontSize: size * 1.35,
                                 fontWeight: FontWeight.w600,
@@ -2919,8 +3344,10 @@ class _SourceReaderState extends State<SourceReader>
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              'Use the original PDF above for its page layout, titles, and figures. '
-                              'Extracted text supports highlights and notes; columns and formatting may differ.',
+                              tr(
+                                context,
+                                "Use the original PDF above for its page layout, titles, and figures. Extracted text supports highlights and notes; columns and formatting may differ.",
+                              ),
                               style: TextStyle(
                                 fontSize: 14,
                                 height: 1.6,
@@ -2964,7 +3391,7 @@ class _SourceReaderState extends State<SourceReader>
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: Text(
-                                  'Page ${p['page']}',
+                                  tr(context, "Page {v0}", [p['page']]),
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: dark
@@ -2991,7 +3418,9 @@ class _SourceReaderState extends State<SourceReader>
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'Highlighted: ${h['selected_text']}',
+                                          tr(context, "Highlighted: {v0}", [
+                                            h['selected_text'],
+                                          ]),
                                         ),
                                         if (h['note_text'] != null)
                                           Text(h['note_text']),
@@ -3002,7 +3431,9 @@ class _SourceReaderState extends State<SourceReader>
                                               h['locator_json'],
                                             ),
                                           ),
-                                          child: const Text('Add passage note'),
+                                          child: Text(
+                                            tr(context, "Add passage note"),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -3024,11 +3455,11 @@ class _SourceReaderState extends State<SourceReader>
                                 1,
                               ),
                             ),
-                            child: const Text('Mark complete'),
+                            child: Text(tr(context, "Mark complete")),
                           ),
                         const Divider(height: 45),
                         Text(
-                          'Source notes',
+                          tr(context, "Source notes"),
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                         ...notes.map(
@@ -3041,7 +3472,7 @@ class _SourceReaderState extends State<SourceReader>
                                   NoteBody(n['body']),
                                   TextButton(
                                     onPressed: () => editSourceNote(n),
-                                    child: const Text('Edit note'),
+                                    child: Text(tr(context, "Edit note")),
                                   ),
                                   TextButton(
                                     onPressed: () {
@@ -3049,20 +3480,23 @@ class _SourceReaderState extends State<SourceReader>
                                           n['metadata_json']?['source_reference']?['locator_json']?['passage_id'];
                                       if (id != null) jump(id);
                                     },
-                                    child: const Text('Go to passage'),
+                                    child: Text(tr(context, "Go to passage")),
                                   ),
                                   TextButton(
                                     onPressed: () =>
                                         chooseDraft(context, widget.repo, n),
-                                    child: const Text('Add to draft'),
+                                    child: Text(tr(context, "Add to draft")),
                                   ),
                                 ],
                               ),
                             ),
                           ),
                         ),
-                        const Text(
-                          'Select text in a passage and choose Add passage note.',
+                        Text(
+                          tr(
+                            context,
+                            "Select text in a passage and choose Add passage note.",
+                          ),
                         ),
                       ],
                     );
@@ -3084,9 +3518,9 @@ class _SourceReaderState extends State<SourceReader>
     if (!mounted) return;
     await showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialog) => AlertDialog(
-          title: const Text('Organize source'),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialog) => AlertDialog(
+          title: Text(tr(context, "Organize source")),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -3106,8 +3540,8 @@ class _SourceReaderState extends State<SourceReader>
                 ),
                 TextField(
                   controller: tags,
-                  decoration: const InputDecoration(
-                    labelText: 'Tags, separated by commas',
+                  decoration: InputDecoration(
+                    labelText: tr(context, "Tags, separated by commas"),
                   ),
                 ),
               ],
@@ -3115,8 +3549,8 @@ class _SourceReaderState extends State<SourceReader>
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
+              onPressed: () => Navigator.pop(context),
+              child: Text(tr(context, "Cancel")),
             ),
             FilledButton(
               onPressed: () async {
@@ -3129,11 +3563,11 @@ class _SourceReaderState extends State<SourceReader>
                       .where((t) => t.isNotEmpty)
                       .toList(),
                 );
-                if (ctx.mounted) Navigator.pop(ctx);
+                if (context.mounted) Navigator.pop(context);
                 await load();
                 unawaited(widget.repo.sync());
               },
-              child: const Text('Save'),
+              child: Text(tr(context, "Save")),
             ),
           ],
         ),

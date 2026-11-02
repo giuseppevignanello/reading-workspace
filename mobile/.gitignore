@@ -55,3 +55,8 @@ app.*.map.json
 **/ios/.symlinks/
 *.db
 *.sqlite*
+
+# Replaceable local speech weights and benchmark outputs are not source.
+/voice-packs/
+/voice-benchmarks/
+*.onnx

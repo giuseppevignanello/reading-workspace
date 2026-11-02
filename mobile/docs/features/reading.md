@@ -1,5 +1,14 @@
 # Readers and progress
 
+## PDF listening formatting — 2026-11-02
+
+PDF audio now has a separate reflowed view: physical line wraps and line-end
+hyphenation are joined for speech while scrolling/page readers retain literal
+source formatting. Existing notes, source quotations, code-point bounds and
+original files are unchanged. Existing saved PDFs benefit without reimport.
+Implementation, validation and heuristic limits: [audio](audio.md#pdf-speech-line-reflow--2026-11-02)
+and [decision 040](../decisions/040-pdf-speech-reflow.md).
+
 ## Reader text appearance — 2026-10-28
 
 Behavior: workspace Settings and Reader settings share persistent **Text appearance** controls: Book serif, bundled Noto Sans or Monospace; eight sizes from 14 to 34; and App theme, White, Paper, Sepia, Sage or Night backgrounds. A sample previews each saved choice. Typography, size, palette, reading modes and the settings header have descriptive icons; background chips show their selection, and Reader settings has an explicit close action. Choices apply across books and reopen with the current local workspace. App theme follows the installation's dark-theme switch; a fixed background is independent. Controls scroll on small screens and honor OS text scaling. Failed persistence keeps the saved choice and reports an inline error.
@@ -251,3 +260,46 @@ These UI changes preserve source files, text, hashes, passage IDs, selection off
 The toolbar retains Back on the left and only Export/download, Listen and Settings on the right. Reader Settings collects application dark theme, page-turning mode, text size, Find in text, Collections and tags, Audio settings and repeated-margin preferences. These actions retain their existing local persistence and source-offset behavior. Delete file and notes is also available in Settings, with an explicit cascade warning. The export action retains its existing format/options dialog.
 
 Implementation: `SourceReader` owns the compact `SpeechPlayer` and opens its audio preferences through a stable widget key. Settings sheets scroll within 85% of the viewport. Margin changes rebuild the audio plan; changing ordinary settings does not recreate playback. No new API, source locator, content rewrite, entitlement or telemetry behavior is introduced. Reader mode/theme/search/margin regressions use the settings entry point; a 320-pixel widget regression checks nonoverlapping Back/download/listen/settings targets. Device layout, gestures and accessibility remain manual acceptance checks.
+
+## Inline hyperlinks and source artwork — 2026-10-30
+
+Hyperlinked source words are now underlined and tappable in scrolling, page-turning and guided text readers; links are no longer listed after the paragraph or in the page media sheet (now **Images**). The same `ReaderAnnotations` spans compose links with highlights, note markers, search and focus. Recognizers are disposed with the widget. New source code-point ranges project through `ReaderText` and page fragments; old label-only records are resolved without modifying source text. RSVP speed-reading words and original PDF hyperlink rendering retain their existing behavior.
+
+Artwork is shown from saved bytes in Library, Continue reading, the scrolling reader header and source-without-file notebook. **Set featured image** is available in Library’s source menu and Reader settings, and as an image button in external notebooks. Automatic article/EPUB cover discovery, manual selection bounds and preservation tests are described in [capture](capture.md#inline-links-featured-artwork-and-article-introductions--2026-10-30). Original files and existing annotations are not changed by artwork edits. Real-device gestures/browser handoff, file picking and codecs remain acceptance checks.
+
+## MOBI and EPUB reading — 2026-10-30
+
+EPUB keeps its existing spine-based reader. Imported legacy MOBI text now enters the same passage reader, with search, code-point annotations, local speech and saved positions. Original bytes are kept even when extraction fails. Supported MOBI encodings/compression, bounds, format limits and automated preservation checks are documented in [capture](capture.md#local-ebook-formats--2026-10-30). Native file picking and device reading acceptance remain unverified.
+
+## Search result visibility — 2026-11-02
+
+Selecting an occurrence in **Find in text** closes the result list, navigates to
+its position and leaves the exact word or phrase marked in yellow in scrolling
+and page-turning readers. The mark is display-only: it stays until another
+result is selected or reader settings clear it, and never creates a saved
+annotation. Case-insensitive matching retains the displayed text's original case.
+
+Implementation: `SourceReader.readingSettings` completes the local appearance
+and margin refresh before opening search. This prevents a delayed preference
+read from clearing a newly selected match. Existing UTF-16 display ranges and
+Unicode code-point source locators, UUIDs, API/SQLite contracts, original files,
+source text, saved notes and highlights remain unchanged. No transport is added.
+This is a navigation sequencing fix within the existing architecture.
+
+Validation: reader-search regressions delay preference reads and check the exact
+yellow span, visible target line, word/phrase matching, emoji offsets and
+unchanged source/annotations with zero backend requests in scrolling and page
+modes. Original PDF rendering and RSVP speed-reading do not paint these extracted
+text spans. Native Android/iOS keyboard, accessibility and visual acceptance
+remain device checks.
+
+Verification for this fix: all 52 targeted reader, local-first and repository
+tests passed; `flutter analyze --no-pub` reported no issues.
+
+## Opening general search references — 2026-11-02
+
+General Search now passes its query and optional source locator to the reader.
+The matching text takes precedence over a saved reading position and uses the
+same transient yellow spans as Find in text, without saving an annotation.
+See [general search](organization-search.md#general-search-opens-the-matching-text--2026-11-02)
+for contracts, token fallback, validation and limitations.

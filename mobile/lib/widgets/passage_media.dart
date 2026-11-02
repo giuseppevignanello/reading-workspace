@@ -1,5 +1,6 @@
+import '../l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/local_content.dart';
 
@@ -9,14 +10,13 @@ class PassageMedia extends StatelessWidget {
   const PassageMedia(this.passage, {super.key});
 
   static bool available(Map<String, dynamic> passage) =>
-      (passage['links'] as List? ?? []).isNotEmpty ||
       (passage['images'] as List? ?? []).isNotEmpty;
 
-  Widget image(Map image) {
+  Widget image(BuildContext context, Map image) {
     final alt = image['alt'] as String? ?? '';
     Widget fallback() => Padding(
       padding: const EdgeInsets.all(8),
-      child: Text(alt.isEmpty ? 'Image unavailable offline' : alt),
+      child: Text(alt.isEmpty ? tr(context, "Image unavailable offline") : alt),
     );
     try {
       final data = Uri.parse(image['data'] as String? ?? '').data;
@@ -35,7 +35,7 @@ class PassageMedia extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Image.memory(
           bytes,
-          semanticLabel: alt.isEmpty ? 'Article image' : alt,
+          semanticLabel: alt.isEmpty ? tr(context, "Article image") : alt,
           cacheWidth: 1200,
           fit: BoxFit.contain,
           errorBuilder: (_, _, _) => fallback(),
@@ -51,34 +51,8 @@ class PassageMedia extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisSize: MainAxisSize.min,
     children: [
-      for (final item in passage['images'] as List? ?? []) image(item as Map),
-      for (final link in passage['links'] as List? ?? [])
-        if (Uri.tryParse('${link['url']}') case final Uri uri
-            when LocalContent.supportedUrl(uri))
-          TextButton.icon(
-            icon: const Icon(Icons.open_in_new, size: 16),
-            label: Text(
-              '${link['text']}'.trim().isEmpty
-                  ? uri.toString()
-                  : '${link['text']}',
-            ),
-            onPressed: () async {
-              try {
-                final opened = await launchUrl(
-                  uri,
-                  mode: LaunchMode.externalApplication,
-                );
-                if (opened || !context.mounted) return;
-              } catch (_) {
-                if (!context.mounted) return;
-              }
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Could not open this link.')),
-                );
-              }
-            },
-          ),
+      for (final item in passage['images'] as List? ?? [])
+        image(context, item as Map),
     ],
   );
 }

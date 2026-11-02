@@ -74,3 +74,7 @@ Limitations: media is best-effort within Readability's chosen body, excludes CSS
 Validation: fixtures cover final-URL resolution, successful image persistence through SQLite/export/migration snapshot, failed/unsupported/oversized media, offline EPUB assets and external links, both reader modes, and sharing while a reader is open. These are automated checks, not signed Android/iOS or live website acceptance.
 
 Verification for this update: the complete 174-test mobile suite passed and Flutter analysis was clean; the media suite and analysis were rerun after the final bounded-stream refinement. Existing audio work in the working tree was preserved. No backend/web behavior was changed or newly claimed as validated by these mobile fixtures.
+
+## Sources without files — 2026-10-30
+
+Subscribed web users can create an external bibliographic source with title, optional author and edition, then take notes in its notebook without uploading anything. No extraction, blob or synthetic passage is created. This is an additive `/api/v1/documents/external` contract; upload/link behavior is unchanged. See [external sources](external-sources.md) for data contracts, authorization, validation and limits.

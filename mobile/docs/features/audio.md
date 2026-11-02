@@ -1,5 +1,139 @@
 # Local mobile listening and dictated text notes
 
+## Visible voice preparation — 2026-11-02
+
+After Play, the reader footer shows an animated spinner and “Preparing the
+voice… Playback will start shortly.” (localized in English, Italian, Catalan and
+Spanish). It stays visible until native playback actually starts, and reappears
+when a downloaded voice is waiting for the next segment. Pause and Stop remain
+available. Playing, paused, stopped, completed and failed states remove it;
+errors retain the existing retry explanation. A live region announces the status.
+Voice inventory checking retains its separate message.
+
+Implementation/contracts: `AudioCoordinator` uses its existing `preparing`
+state. `DownloadedSpeech` maps native session/index-scoped `audioRequest` events
+to a Dart `preparing` event while continuing local synthesis. Stale sessions are
+ignored. No native method, HTTP API, database, UUID, source locator, original or
+annotation contracts change; no inference or document transport is added.
+See [decision 041](../decisions/041-visible-voice-preparation.md).
+
+Validation: all 49 focused audio/widget/transport tests passed, covering delayed
+playback, waiting between segments, stale callbacks, pause, stop, completion and
+errors; `flutter analyze --no-pub` reported no issues. Real Android
+and iOS rendering and audible timing still require device acceptance. The
+indicator is indeterminate: it does not estimate synthesis duration or progress.
+
+## Dictation startup readiness — 2026-11-02
+
+Voice-note capture and editor dictation show **Preparing microphone… Wait before
+speaking.** until the microphone is ready, then **Listening…**. Android previously
+showed Listening immediately after `startListening` queued startup, before
+`onReadyForSpeech`; speaking in that gap could lose the opening words. This fixes
+that demonstrated UI timing defect, without establishing it as the sole cause
+of the reported phone behavior. Begin speaking only after Listening appears.
+
+Implementation/contracts: Android `dictate` returns `{awaitsReady: true}` and
+emits `{type: dictationReady, session}` from its active recognizer's
+`onReadyForSpeech`. Flutter accepts readiness before or after the method reply,
+ignores stale/duplicate callbacks, and cancels a missing-ready session after 45
+seconds following the reply. The two-minute capture deadline begins at readiness.
+iOS keeps its existing acknowledgement after `AVAudioEngine.start`; legacy/null
+replies retain that synchronous readiness meaning. Preparation, recording and
+finalization have distinct states with EN/IT/CA/ES preparation instructions.
+See [decision 041](../decisions/041-dictation-readiness.md).
+
+No audio prebuffer, saved recording, dependency, HTTP route, schema, source text,
+UUID, locator or annotation changes. Partial hypotheses still replace each other
+and the final transcription remains editable before acceptance. Existing
+foreground/permission/cancellation and strict local-only boundaries apply.
+
+Validation: 48 focused Flutter tests passed across local speech, voice-note flow
+and SQLite integration. New cases cover delayed readiness, readiness preceding
+the reply, stale/duplicate events, timeout cancellation and preservation of a
+complete opening phrase through partial/final results. These use injected speech
+events, not real microphone recognition. Flutter analysis passed. Actual Android
+recognizer startup latency and the reported lost words still require phone
+acceptance; speech spoken before readiness cannot be recovered by this change.
+
+## PDF speech line reflow — 2026-11-02
+
+PDF listening now joins physical line wraps with spaces and rejoins line-end
+hyphenation, including PDFium's U+0002 division marker. Sentence punctuation and
+blank-line paragraph breaks still delimit narration. This applies immediately to
+existing saved PDF passages as well as new imports, with both OS and downloaded
+voices; no reimport is needed. Other document types retain their current speech
+formatting, and the visual reader keeps literal PDF line breaks.
+
+Implementation/contracts: `SourceReader.passageDisplay(forSpeech: true)` opts
+only PDF audio into the existing `ReaderText` reflow/source map before
+`SpeechPlayer` builds bounded chunks. Header/footer preferences apply to both
+views. Highlights, selection starts and audio resume continue to address original
+Unicode code points. No stored text, hashes, UUIDs, originals, notes, API/schema,
+dependencies or transport behavior changes. See [decision 040](../decisions/040-pdf-speech-reflow.md).
+
+Validation: speech regressions cover LF/CRLF/CR/Unicode separators, line-end
+hyphens, PDFium markers, emoji, hidden margins and exact source projection.
+Scrolling/page-reader regressions verify separate literal display and PDF speech
+views, with TXT/EPUB/MOBI unchanged. The 55 focused audio/reader tests passed.
+
+Limits: extraction order, columns, tables, OCR, page boundaries and ambiguous
+hyphenated compounds are not reconstructed; reflow is heuristic. Genuine single
+line breaks in verse/lists may be joined. Long sentences retain bounded splits.
+No supplied failing PDF or audible Android/iOS acceptance was verified.
+
+## Optional downloaded reading voices — 2026-11-02
+
+Settings and Reader → Audio settings now offer **Offline reading voices**.
+Download only the desired voices: Italian Paola, Spanish Dave, Catalan Ona and
+English US LJ. Each downloads about 21 MB and occupies about 37 MB installed.
+Download/install needs roughly 100 MB of temporary free space. No model is
+automatically installed; only the shared runtime adds to the application binary.
+Installed voices join the existing same-language reader picker alongside OS
+voices. Language selection stays global; existing voice/rate/position preferences
+are preserved. Installing a reading voice does not install dictation assets.
+
+Downloads contact GitHub and its HTTPS release-asset hosts only after an explicit
+foreground action. The catalog is bundled; opening settings, restoring sessions,
+reading, dictating and old background tasks do not download anything. Documents,
+notes and generated audio are never sent with downloads. After installation,
+Piper inference and WAV playback run locally without internet, account or
+subscription. There is no remote fallback. Download progress, cancel, retry,
+removal, space estimates, voice credits and component licenses are provided.
+Leaving the manager or backgrounding the app cancels an in-progress installation;
+retry starts over.
+
+Contracts/implementation: [decision 039](../decisions/039-downloadable-local-reading-voices.md)
+defines the pinned catalog and file manifest. Local channel additions are
+`listenFiles({session,count,index,voice,rate,sleepMinutes})`,
+`audioFile({session,index,path})` and native `audioRequest` events. WAV paths must
+be private, bounded local files. The native session starts before inference; one
+worker/model with two CPU threads prepares current plus two future segments.
+Reader segmentation is bounded near 400 UTF-16 units while source UUIDs, hashes,
+exclusive code-point ranges, originals and annotations remain unchanged. Existing
+audio metadata and dictation/backend contracts do not change. Custom backups
+exclude replaceable voice packs and temporary WAVs. OS backup policies are not
+certified by this change.
+
+Validation: unit/widget and real archive tests cover explicit download, size/hash
+verification, safe extraction, cancellation/retry, recovery, lookahead, seek,
+stale callbacks, model release and source projection. All four voices generated
+nonempty WAVs through the actual worker on macOS; these are host integration
+results, not phone quality/performance acceptance. See [validation](../testing.md).
+
+Limitations: one app-managed voice per language; no Kokoro, cloning, word-level
+alignment, document rewriting or automatic chapter generation. A running native
+synthesis call drains before cleanup. Android activity/Flutter-engine detachment
+stops generated playback; ordinary screen-off/background playback uses the media
+service while the engine remains alive. iOS implementation requires a real Xcode
+build and device acceptance. Speed, RAM, battery, thermal behavior, offline egress
+and long-session continuity on 4 GB phones remain unverified. Public distribution
+also requires satisfying eSpeak NG GPL/source obligations documented in decision
+039. Older no-model-download statements below describe the superseded baseline.
+
+## External-source notebooks — 2026-10-30
+
+Sources without files now expose **Speak note** directly in their notebook beside **New note**. Capture begins immediately with the existing global audio language and inline Finish/Discard controls. An editable transcription review precedes Accept, which saves an ordinary external-source text note. Discard saves nothing; failures retain the review for retry. Saved notes retain the source bibliography/stable UUID, can receive a page/chapter through Edit note, and can be added to writing documents. No audio is retained or transported, no fake passage locator is generated, and no storage/API/native speech contract changes. The existing editor microphone remains available. See [external sources](external-sources.md) for implementation, validation and device limitations.
+
 ## Standalone mobile update — 2026-10-23
 
 Current user behavior: this feature runs entirely in the mobile project without a backend, account, subscription, AI, billing or telemetry request. Article capture contacts only the original site. Cloud/account/upgrade descriptions in older sections below are historical future-integration contracts, not available actions.
@@ -156,3 +290,25 @@ Reader Settings → Audio settings contains the global audio language, installed
 Validation: widget/integration regressions cover the absence of inline sliders/settings, every speed step and wraparound, persistence, restarting active playback, Stop versus Stop and close, settings voice/section selection and a 320-pixel reader toolbar. Audible playback, installed OS packages, background behavior and native-device accessibility still require device acceptance.
 
 Verification for this update: all 190 mobile tests passed; Flutter analysis reports no issues. This does not establish native-device acceptance.
+
+## Interface language — 2026-10-30
+
+Audio and dictation interface copy now shares the English/Italian/Catalan/Spanish app catalog, follows Settings → App language immediately, and remains independent of audio language and installed local voices/models. Existing local speech/permission contracts are unchanged. Catalan native notification/permission resources are bundled; OS UI follows platform language rules. See [interface language](interface-language.md) for tests and device-validation limitations.
+
+## Remove user-facing voice debug panel — 2026-11-02
+
+**Check detected voices** and its raw JSON dialog have been removed from the
+global audio-language setting, including its use in reader settings. The picker
+and manual language choice remain available. The unavailable-voice message no
+longer directs users to the removed panel in English, Italian, Catalan or Spanish.
+This supersedes earlier instructions in this document to open that panel.
+
+Implementation: `DictationLanguageSetting` no longer calls `speechDiagnostics`.
+The native diagnostic method remains compatible internally. No speech playback,
+voice discovery, permissions, API/data contracts, UUIDs, source locators, stored
+content or local-only transport behavior changes; no architectural decision is
+introduced.
+
+Validation: audio-language and local-speech regressions pass, including manual
+language selection and absence of the debug action/JSON/native diagnostic call.
+Flutter analysis passes. Native speech and device UI acceptance are unverified.

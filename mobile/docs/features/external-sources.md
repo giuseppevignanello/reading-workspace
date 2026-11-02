@@ -1,0 +1,41 @@
+# Sources without files — 2026-10-30
+
+## Behavior
+
+Home’s empty state and the + menu offer **Source without a file**. Enter a required title, optional author and edition/bibliographic details; creation saves locally and opens the source notebook. The source remains visible in Home, Library and Documents → Source notebooks, including before its first note. Opening it shows its bibliography and note cards rather than an empty reader or extraction error. Each note has optional free-form page/chapter information, visual formatting and local dictation using the existing editor. Save creates the ordinary canonical source note. Save and add to document saves first, then offers the existing destination picker; notes from paper books and imported sources can share any writing document. Cancelling the picker leaves the saved note intact.
+
+Saved notes support editing, reference reveal, shared attachments, independent duplication, export and confirmed deletion. Page/chapter labels can be edited without changing the source/note UUID or authored content. Note bodies and live page labels update in attached documents. Existing historical copies remain available after source/note deletion, with their original attachment-time bibliography and location. Deleting the external source uses the existing confirmed source cascade; other sources, original files and independent writing documents remain preserved.
+
+The notebook also offers **Speak note** beside **New note**. It immediately starts the existing on-device dictation flow using the global audio language, with inline Finish/Discard controls. The final transcription opens an editable review; Accept saves a normal note in this source notebook, while Discard saves nothing. Save failures keep the transcription for retry. The saved note can subsequently be edited to add a page/chapter or attached to a writing document. Recordings are never retained. Unsupported recognition or microphone permission denial leaves the text-note route available after discarding capture.
+
+## Data contracts and implementation
+
+`WorkspaceRepository.createExternalSource(title, author:, citation:)` stages a `documents` record with `type: external`, `has_file: false`, title, author, `metadata_json.citation`, captured timestamp, version and standard local reading/archive state. No original bytes, extraction job/status, content hash or fake passage is created. The existing SQLite record/identity tables supply stable UUIDs, full backup preservation, search by title and versioned deletion; no schema migration or dependency is needed.
+
+`createNote(body, documentId:, externalLocation:)` resolves a live source. For external sources it rejects supplied passage references/highlight IDs, validates text/location bounds, generates the existing stable `note_key`, and stamps `metadata_json.source_reference` as `{kind: external, source_uuid, title, author, citation, location}`. `source_uuid` is the source’s existing stable identity. Manual locations are descriptive bibliography, never a `locator_json`, exact quotation or verified character range. `updateNote(..., externalLocation:)` allows external location changes under the existing version check. Title/author/location limits are 255 Unicode code points, citation 2,000 and note body 100,000; title and note body must be nonblank. Uploaded-source quotation validation and exclusive Unicode code-point locators retain their contracts.
+
+The existing append/duplicate/resolution paths retain the note key and external provenance without embedding numeric platform relationships. Reference reveal and all document export formats render author, citation and location; an unspecified external location is identified as External source instead of an unavailable passage. Backups restore original source/note UUIDs and full bibliography. This is a mobile-local contract: no cloud HTTP route, subscription or synchronization adapter is added, and no mobile cloud adapter is enabled. The independent cloud API supports direct external-source creation, but its existing snapshot migration still rejects external documents; complete HTTP snapshot support/acknowledgement remains future integration work. All mobile transport stays disabled, including restored sessions and background tasks.
+
+Direct dictation reuses `DictationDialog` for inline capture and reviewed saving, and `voiceNoteBody` for literal authored punctuation in the portable Markdown body. Saving calls `createNote` with the external document ID and no fabricated quotation/locator. Existing source validation and editing guards apply at save time. There are no new storage fields, schema migrations, speech channels or API contracts. See [decision 033](../decisions/033-external-source-dictated-notes.md).
+
+## Note interface improvements
+
+Source-notebook entries use bordered cards and wrapping labeled actions so note content has the full width. The shared visual editor has a compact horizontally scrollable formatting bar, leaving more vertical space for writing. Saved source-note editors also offer **Save and add to document**, saving edits before destination selection. New external notes and saved workspace note/document editors ask before abandoning unsaved text (including manual locations). Empty notes cannot be saved; failures retain text and allow retry. New-note attachment retry reuses the saved note instead of creating duplicates. All new interface copy is bundled in English, Italian, Catalan and Spanish.
+
+## Validation and limitations
+
+`external_source_test.dart` exercises real SQLite persistence, invalid inputs and fabricated anchors, stale-version conflicts, migration editing guards, mixed-source writing, live shared-note updates, reference export, complete backup/restore, deletion preservation and zero source/backend transport. Widget tests cover Italian creation, notebook navigation, manual location, save-and-attach and unsaved-edit protection. Existing reader/editor, local-only, export and backup suites remain applicable.
+
+`voice_note_flow_test.dart` additionally checks immediate external-notebook capture, global Italian recognition locale, editable review before persistence, literal punctuation/Unicode, external bibliography/UUID provenance without fake locators, capture/review discard, and failed-save retry without duplicates using SQLite and a backend client that fails on any request. These tests simulate speech events; native microphone and recognizer behavior still require device acceptance.
+
+No scan, OCR, actual paper-book text, original download, automatic bibliography lookup, autosave or attachment of a file to an existing external source is provided. Source bibliographic details are entered at creation; editing source-level bibliography is deferred. Exports retain the existing format/font limitations and use existing English reference labels. Unsaved buffers do not survive process termination. Real-device keyboard, accessibility, native dictation and Android/iOS acceptance require separate checks. See [decision 031](../decisions/031-external-source-notebooks.md).
+
+Verification: all 240 mobile tests passed; Flutter analysis reported no issues.
+
+Direct dictation follow-up: all 242 mobile tests passed; Flutter analysis reported no issues. Native-device acceptance remains pending.
+
+## Optional source artwork — 2026-10-30
+
+After creating a source, use the notebook’s **Set featured image** button or the Library source menu to choose a local PNG/JPEG/GIF/WebP (up to 2 MiB). Saved artwork appears in the notebook and library; it can be replaced with the same action. This adds only optional `featured_image` metadata, not an attached book file or synthetic extracted passage. Source UUID, bibliography, notes and manual page/chapter references remain unchanged, and full backups include the artwork. Decoder/budget failures retain the previous record. No lookup or network request is made. See [decision 034](../decisions/034-inline-links-and-source-artwork.md).
+
+Presentation update (2026-11-02): bibliography and Notes headings reuse the shared Home/workspace header and section widgets. Saved artwork, author/citation, note actions and dictation behavior are retained. No data/API contract changes. See [workspace presentation](organization-search.md#shared-workspace-presentation--2026-11-02).

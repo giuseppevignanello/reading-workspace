@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
 
 /// Own controllers for the entire dialog route, including its exit animation.
@@ -43,7 +45,7 @@ class _CaptureDialogState extends State<CaptureDialog> {
       );
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = errorText(context, e));
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -51,7 +53,7 @@ class _CaptureDialogState extends State<CaptureDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Save a link'),
+    title: Text(tr(context, "Save a link")),
     content: SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -60,21 +62,21 @@ class _CaptureDialogState extends State<CaptureDialog> {
             controller: url,
             keyboardType: TextInputType.url,
             enabled: !saving,
-            decoration: const InputDecoration(
-              labelText: 'Article URL',
+            decoration: InputDecoration(
+              labelText: tr(context, "Article URL"),
               hintText: 'https://…',
             ),
           ),
           TextField(
             controller: tags,
             enabled: !saving,
-            decoration: const InputDecoration(
-              labelText: 'Tags, separated by commas',
+            decoration: InputDecoration(
+              labelText: tr(context, "Tags, separated by commas"),
             ),
           ),
           DropdownButton<int>(
             value: collection,
-            hint: const Text('Collection (optional)'),
+            hint: Text(tr(context, "Collection (optional)")),
             isExpanded: true,
             items: widget.collections
                 .map(
@@ -88,7 +90,7 @@ class _CaptureDialogState extends State<CaptureDialog> {
                 ? null
                 : (value) => setState(() => collection = value),
           ),
-          const Text('Saved and processed on this device.'),
+          Text(tr(context, "Saved and processed on this device.")),
           if (error != null)
             Text(
               error!,
@@ -100,11 +102,11 @@ class _CaptureDialogState extends State<CaptureDialog> {
     actions: [
       TextButton(
         onPressed: saving ? null : () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(tr(context, "Cancel")),
       ),
       FilledButton(
         onPressed: saving ? null : save,
-        child: Text(saving ? 'Saving…' : 'Save'),
+        child: Text(saving ? tr(context, "Saving…") : tr(context, "Save")),
       ),
     ],
   );

@@ -11,6 +11,7 @@ class DocumentExportSaver(private val activity: Activity, messenger: BinaryMesse
     private val channel = MethodChannel(messenger, "reading_workspace/document_export")
     private var pending: MethodChannel.Result? = null
     private var content: ByteArray? = null
+    private var writing = false
 
     init {
         channel.setMethodCallHandler { call, result ->
@@ -46,6 +47,7 @@ class DocumentExportSaver(private val activity: Activity, messenger: BinaryMesse
     fun activityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         if (requestCode != REQUEST_CODE) return false
         if (pending == null) return true
+        if (writing) return true
         if (resultCode != Activity.RESULT_OK) {
             pending?.success(null)
             clear()
@@ -59,14 +61,13 @@ class DocumentExportSaver(private val activity: Activity, messenger: BinaryMesse
         }
         // Retain the complete content across picker/keyboard/background events.
         // Opening in wt mode also truncates a previously longer destination.
+        writing = true
         Thread {
             try {
-                val output = activity.contentResolver.openOutputStream(uri, "wt")
-                    ?: throw IOException("Cannot open the selected destination")
-                output.use {
-                    it.write(bytes)
-                    it.flush()
-                }
+                ExportContent.save(bytes, object : ExportContent.Destination {
+                    override fun openOutput() = activity.contentResolver.openOutputStream(uri, "wt")
+                    override fun openInput() = activity.contentResolver.openInputStream(uri)
+                })
                 activity.runOnUiThread {
                     pending?.success(uri.toString())
                     clear()
@@ -78,7 +79,7 @@ class DocumentExportSaver(private val activity: Activity, messenger: BinaryMesse
         return true
     }
 
-    private fun clear() { pending = null; content = null }
+    private fun clear() { pending = null; content = null; writing = false }
     private fun fail(error: Exception) {
         pending?.error("export_failed", error.message ?: "Cannot save document", null)
         clear()

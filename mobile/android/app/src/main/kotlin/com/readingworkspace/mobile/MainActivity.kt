@@ -1,12 +1,22 @@
 package com.readingworkspace.mobile
 
 import android.content.Intent
+import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
     private var speech: LocalSpeech? = null
     private var documentExport: DocumentExportSaver? = null
+    override fun onCreate(savedInstanceState: Bundle?) {
+        ShareLinkIntent.normalize(intent)
+        super.onCreate(savedInstanceState)
+    }
+    override fun onNewIntent(intent: Intent) {
+        ShareLinkIntent.normalize(intent)
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         speech = LocalSpeech(this, flutterEngine.dartExecutor.binaryMessenger)

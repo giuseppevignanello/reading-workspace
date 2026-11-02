@@ -39,3 +39,5 @@ npm run lint
 [API contract](docs/api.md), [architecture](docs/architecture.md), [deployment](docs/deployment.md), [existing data transfer](docs/features/local-cloud-migration.md), [decision](docs/decisions/022-python-and-independent-projects.md).
 
 Do not point the new service at existing data and assume conversion occurred. The new `rw_*` tables coexist with previous tables. Existing database files, private storage and configuration remain untouched. The explicit dry-run importer requires the previous database, storage directory and encryption key, then an empty target for execution. Sessions are reissued after migration. Back up and rehearse before a production cutover.
+
+Paper books and other works without uploaded files can be added through **Source without a file**. Their source notebook saves formatted notes with optional page/chapter references and combines them with imported-source notes in writing documents. Access remains authenticated and subscribed. See [external sources](docs/features/external-sources.md).

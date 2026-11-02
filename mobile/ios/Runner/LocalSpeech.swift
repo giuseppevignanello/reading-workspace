@@ -6,13 +6,19 @@ import UIKit
 import NaturalLanguage
 
 /// Direct OS speech only. No recording URLs, persistent audio buffers or HTTP.
-final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDelegate {
+final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
   private let methods: FlutterMethodChannel
   private let events: FlutterEventChannel
   private var sink: FlutterEventSink?
   private let synth = AVSpeechSynthesizer()
   private var session: String?
   private var chunks: [String] = []
+  private var fileMode = false
+  private var fileCount = 0
+  private var audioFiles: [Int: String] = [:]
+  private var filePlayer: AVAudioPlayer?
+  private var fileTimeout: Timer?
+  private var preparationTask: UIBackgroundTaskIdentifier = .invalid
   private var index = 0
   private var voice: AVSpeechSynthesisVoice?
   private var rate: Float = 1
@@ -109,6 +115,28 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
         if minutes > 0 { sleepTimer = Timer.scheduledTimer(withTimeInterval: Double(minutes * 60), repeats: false) { [weak self] _ in self?.stop() } }
         result(nil)
       } catch { stop(); result(failure()) }
+    case "listenFiles":
+      cancelDictation(); stop()
+      guard let count = args["count"] as? Int, count > 0,
+            let token = args["session"] as? String,
+            let identifier = args["voice"] as? String, identifier.hasPrefix("local-piper:") else { result(failure()); return }
+      fileMode = true; fileCount = count; session = token
+      index = max(0, min(count - 1, args["index"] as? Int ?? 0))
+      rate = max(0.75, min(2, (args["rate"] as? NSNumber)?.floatValue ?? 1)); paused = false
+      do {
+        try activatePlayback(); speak()
+        let minutes = max(0, min(60, args["sleepMinutes"] as? Int ?? 0))
+        if minutes > 0 { sleepTimer = Timer.scheduledTimer(withTimeInterval: Double(minutes * 60), repeats: false) { [weak self] _ in self?.stop() } }
+        result(nil)
+      } catch { stop(); result(failure()) }
+    case "audioFile":
+      if fileMode, args["session"] as? String == session,
+         let position = args["index"] as? Int, position >= index, position <= min(index + 2, fileCount - 1),
+         let path = args["path"] as? String, validAudioPath(path) {
+        audioFiles[position] = path
+        if position == index && filePlayer == nil && !paused { speak() }
+      }
+      result(nil)
     case "pause":
       if args["session"] == nil || args["session"] as? String == session { pause() }; result(nil)
     case "resume":
@@ -160,6 +188,7 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
     try audio.setActive(true)
   }
   private func speak() {
+    if fileMode { playFile(); return }
     guard session != nil, !paused, index < chunks.count else { return }
     let utterance = AVSpeechUtterance(string: chunks[index])
     utterance.voice = voice
@@ -168,7 +197,7 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
   }
   private func pause() {
     guard session != nil, !paused else { return }
-    paused = true; current = nil; synth.stopSpeaking(at: .immediate); emit("paused")
+    paused = true; current = nil; clearFilePlayer(); synth.stopSpeaking(at: .immediate); emit("paused")
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
   private func resume() {
@@ -178,12 +207,13 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
   }
   private func skip(_ delta: Int) {
     guard session != nil else { return }
-    current = nil; synth.stopSpeaking(at: .immediate)
-    index = max(0, min(chunks.count - 1, index + delta))
+    current = nil; clearFilePlayer(); synth.stopSpeaking(at: .immediate)
+    index = max(0, min((fileMode ? fileCount : chunks.count) - 1, index + delta))
     if paused { emit("paused") } else { speak() }
   }
-  private func stop() {
-    emit("stopped"); session = nil; current = nil; chunks = []; paused = false
+  private func stop(notify: Bool = true) {
+    if notify { emit("stopped") }; session = nil; current = nil; chunks = []; paused = false
+    clearFilePlayer(); fileMode = false; fileCount = 0; audioFiles = [:]
     sleepTimer?.invalidate(); sleepTimer = nil; synth.stopSpeaking(at: .immediate)
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     MPNowPlayingInfoCenter.default().playbackState = .stopped
@@ -197,6 +227,56 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
     current = nil
     if index + 1 < chunks.count { index += 1; speak() }
     else { emit("completed"); session = nil; chunks = []; sleepTimer?.invalidate(); sleepTimer = nil; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+  }
+  private func validAudioPath(_ path: String) -> Bool {
+    let url = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+    let root = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().standardizedFileURL.path
+    guard url.path.hasPrefix(root + "/reading-voice-"), url.pathExtension == "wav",
+          let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+          let size = attributes[.size] as? NSNumber else { return false }
+    return size.intValue > 44 && size.intValue <= 8_000_000
+  }
+  private func clearFilePlayer() {
+    fileTimeout?.invalidate(); fileTimeout = nil
+    filePlayer?.delegate = nil; filePlayer?.stop(); filePlayer = nil
+    if preparationTask != .invalid {
+      UIApplication.shared.endBackgroundTask(preparationTask); preparationTask = .invalid
+    }
+  }
+  private func playFile() {
+    guard session != nil, !paused, index < fileCount else { return }
+    clearFilePlayer()
+    audioFiles = audioFiles.filter { $0.key >= index && $0.key <= index + 2 }
+    guard let path = audioFiles[index], validAudioPath(path) else {
+      preparationTask = UIApplication.shared.beginBackgroundTask(withName: "Local voice preparation") { [weak self] in
+        DispatchQueue.main.async {
+          self?.emit("error", ["reason": "playback_synthesis"]); self?.stop(notify: false)
+        }
+      }
+      audioFiles.removeValue(forKey: index); emit("audioRequest")
+      fileTimeout = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+        guard let self = self, self.session != nil, !self.paused, self.filePlayer == nil else { return }
+        self.emit("error", ["reason": "playback_synthesis"]); self.stop(notify: false)
+      }
+      return
+    }
+    do {
+      let player = try AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))
+      filePlayer = player; player.delegate = self
+      guard player.play() else { throw NSError(domain: "LocalSpeech", code: 3) }
+      emit("playing")
+    } catch { emit("error", ["reason": "playback_output"]); stop(notify: false) }
+  }
+  func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    guard player === filePlayer, session != nil, !paused else { return }
+    clearFilePlayer()
+    if !flag { emit("error", ["reason": "playback_output"]); stop(notify: false); return }
+    if index + 1 < fileCount { index += 1; speak() }
+    else { emit("completed"); stop(notify: false) }
+  }
+  func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+    guard player === filePlayer else { return }
+    emit("error", ["reason": "playback_output"]); stop(notify: false)
   }
   private func startDictation(_ token: String, _ locale: String) throws {
     guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: locale)), recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else { throw NSError(domain: "LocalSpeech", code: 1) }

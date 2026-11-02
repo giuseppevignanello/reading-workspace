@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -118,35 +117,6 @@ class _DictationLanguageSettingState extends State<DictationLanguageSetting>
     if (value != null && mounted) await choose(value);
   }
 
-  Future<void> diagnostics() async {
-    final copy = SpeechCopy();
-    String details;
-    try {
-      final result = await (widget.transport ?? NativeSpeech.instance)
-          .call('speechDiagnostics')
-          .timeout(const Duration(seconds: 10));
-      details = result is Map
-          ? const JsonEncoder.withIndent('  ').convert(result)
-          : copy.text('diagnostics_unavailable');
-    } catch (_) {
-      details = copy.text('diagnostics_unavailable');
-    }
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(copy.text('speech_diagnostics')),
-        content: SingleChildScrollView(child: SelectableText(details)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(copy.text('close')),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   void didUpdateWidget(DictationLanguageSetting oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -198,6 +168,7 @@ class _DictationLanguageSettingState extends State<DictationLanguageSetting>
   Widget build(BuildContext context) => ValueListenableBuilder<String>(
     valueListenable: widget.preferences,
     builder: (context, locale, _) {
+      Localizations.localeOf(context);
       final choices = <String, String>{
         'auto': speechLanguageLabel('auto'),
         ...Map.fromEntries(
@@ -238,10 +209,6 @@ class _DictationLanguageSettingState extends State<DictationLanguageSetting>
               TextButton(
                 onPressed: widget.enabled ? manualLanguage : null,
                 child: Text(SpeechCopy().text('manual_language')),
-              ),
-              TextButton(
-                onPressed: widget.enabled ? diagnostics : null,
-                child: Text(SpeechCopy().text('speech_diagnostics')),
               ),
             ],
           ),

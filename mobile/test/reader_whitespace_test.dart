@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:mobile/audio/speech_text.dart';
 import 'package:mobile/data/api.dart';
 import 'package:mobile/data/local_content.dart';
 import 'package:mobile/data/repository.dart';
@@ -86,7 +87,7 @@ void main() {
   );
 
   for (final pages in [false, true]) {
-    for (final type in ['text', 'pdf', 'epub']) {
+    for (final type in ['text', 'pdf', 'epub', 'mobi']) {
       testWidgets('preserves reader whitespace, $type pages=$pages', (
         tester,
       ) async {
@@ -128,6 +129,27 @@ void main() {
               .data,
           raw,
         );
+        final dynamic reader = tester.state(find.byType(SourceReader));
+        final spoken = reader.passageDisplay(
+          document['passages'][0] as Map<String, dynamic>,
+          forSpeech: true,
+        ) as ReaderText;
+        expect(
+          spoken.text,
+          ReaderText(raw, reflow: type == 'pdf', pdf: type == 'pdf').text,
+        );
+        final chunks = speechChunks('p0', spoken);
+        expect(chunks, hasLength(type == 'pdf' ? 2 : 3));
+        for (final chunk in chunks) {
+          expect(
+            chunk.source.quote,
+            String.fromCharCodes(
+              raw.runes
+                  .skip(chunk.source.start)
+                  .take(chunk.source.end - chunk.source.start),
+            ),
+          );
+        }
         expect(document['passages'][0]['text'], raw);
         expect(requests, 0);
         expect(tester.takeException(), isNull);

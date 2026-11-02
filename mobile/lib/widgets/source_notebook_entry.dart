@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
 
 import 'note_editor.dart';
@@ -16,34 +18,44 @@ class SourceNotebookEntry extends StatelessWidget {
     this.onDelete,
   });
   @override
-  Widget build(BuildContext context) => ListTile(
-    title: NoteBody(note['body']),
-    subtitle: TextButton.icon(
-      onPressed: onOpen,
-      icon: const Icon(Icons.link, size: 16),
-      label: const Text('See reference'),
-    ),
-    onTap: onOpen,
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (onDelete != null)
-          IconButton(
-            tooltip: 'Delete note',
-            onPressed: onDelete,
-            icon: const Icon(Icons.delete_outline),
+  Widget build(BuildContext context) => Card.outlined(
+    margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(onTap: onOpen, child: NoteBody(note['body'])),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              TextButton.icon(
+                onPressed: onOpen,
+                icon: const Icon(Icons.link, size: 18),
+                label: Text(tr(context, 'See reference')),
+              ),
+              TextButton.icon(
+                onPressed: onEdit,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: Text(tr(context, 'Edit note')),
+              ),
+              TextButton.icon(
+                onPressed: onAdd,
+                icon: const Icon(Icons.post_add, size: 18),
+                label: Text(tr(context, 'Add to document')),
+              ),
+              if (onDelete != null)
+                IconButton(
+                  tooltip: tr(context, 'Delete note'),
+                  onPressed: onDelete,
+                  icon: const Icon(Icons.delete_outline),
+                ),
+            ],
           ),
-        IconButton(
-          tooltip: 'Edit note',
-          onPressed: onEdit,
-          icon: const Icon(Icons.edit_note),
-        ),
-        IconButton(
-          tooltip: 'Add to document',
-          onPressed: onAdd,
-          icon: const Icon(Icons.post_add),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }

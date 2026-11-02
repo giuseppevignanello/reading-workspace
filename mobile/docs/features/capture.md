@@ -1,5 +1,26 @@
 # Capture and extraction
 
+## Android browser share reception — 2026-11-02
+
+Chrome/browser single-link shares are normalized before native plugin delivery,
+both at cold startup and when the app is running. The Android adapter accepts
+formatted `EXTRA_TEXT` and ClipData text/HTTP(S) URIs. When a link accompanies a
+preview attachment, the article text takes precedence over the attachment.
+It does not read content providers or change non-link intents. The existing
+durable URL inbox and SQLite save/acknowledgement/reuse contracts remain intact.
+
+A received nonempty payload without a recognizable link now reports that no
+web link was found. Local resume/sync and an empty saving loop no longer erase
+this message. Empty startup payloads remain normal. Sources, originals,
+annotations, UUIDs, code-point locators, schema and API are unchanged; only the
+selected source website may be contacted during extraction.
+
+Java selection regressions, Flutter share/capture/preservation tests, static
+analysis and debug APK compilation are recorded in [testing](../testing.md).
+The reported Chrome failure has not been reproduced on the user's phone; no
+device/emulator was connected and its exact Android intent was unavailable.
+Native phone acceptance remains necessary. See [decision 041](../decisions/041-android-browser-share-links.md).
+
 ## Standalone mobile update — 2026-10-23
 
 Current user behavior: this feature runs entirely in the mobile project without a backend, account, subscription, AI, billing or telemetry request. Article capture contacts only the original site. Cloud/account/upgrade descriptions in older sections below are historical future-integration contracts, not available actions.
@@ -78,3 +99,31 @@ Verification for this update: the complete 174-test mobile suite passed and Flut
 ## Text formatting on new imports — 2026-10-28
 
 New TXT imports preserve leading/trailing whitespace, indentation and exact LF/CRLF/CR paragraph separators. Passage text concatenates to the decoded UTF-8 original; `extracted_text` stores that exact string, while `content_hash` retains its existing passage-based algorithm. TXT items remain paragraph-sized for lazy reading. HTML/EPUB extraction preserves explicit `br` breaks, nonbreaking spaces and `pre` whitespace; ordinary HTML whitespace is collapsed as in normal HTML flow. Source files, network limits and local-only operation are unchanged. Existing extracted records and their locators are never rewritten. Tests cover SQLite import/original download, exact source-note references and both reader modes; original CSS/PDF geometry and whitespace lost in old extraction are not reconstructed. See [reader formatting](reading.md#preserve-original-text-formatting--2026-10-28).
+
+## Bibliographic capture without a file — 2026-10-30
+
+Home onboarding and the + menu now offer Source without a file: save a title with optional author and bibliographic details, then open its local notebook immediately. No extraction, network request, fake original or passage is created. Existing URL/file capture remains unchanged. See [external sources](external-sources.md) for contracts, validation and limitations.
+
+## Inline links, featured artwork and article introductions — 2026-10-30
+
+Newly parsed article/EPUB links retain `{text,url,start,end}`, with exclusive Unicode code-point bounds in the passage’s exact extracted text. Hyperlinked words open their HTTP(S) target directly in scrolling, page-turning and guided text readers. Reference buttons after paragraphs are removed. Existing label-only records resolve at display time without a database rewrite; repeated old labels can remain ambiguous. Highlights, note anchors, selection, search and pagination still address the same stored text through `ReaderText`.
+
+Article featured artwork prefers `og:image`, then `twitter:image`, then a readable-body image. It is cached locally alongside body media, using the existing 24-URL/2-MiB-per-image/8-MiB-total/15-second bounds and raster-only validation. Open Graph media outside Readability’s body is now included. Common `data-src`, `data-original` and `data-lazy-src` images are accepted. Optional media failures leave extracted text available; cached reader/library views never fetch image URLs. The existing 3,500,000-character extraction budget now includes artwork.
+
+New EPUB imports recognize EPUB 2 cover metadata and EPUB 3 `cover-image` manifest items, even outside the reading spine. They read packaged raster bytes without network access. Other books/files can receive a local image manually; no PDF cover recognition, OCR, online lookup or SVG cover decoding is added.
+
+All sources support **Set featured image** from Library’s source menu; Reader settings and the source-without-file notebook expose the same action. PNG/JPEG/GIF/WebP files up to 2 MiB are decoded before saving. Oversized source records fail with a smaller-image prompt, leaving existing data untouched. Thumbnails appear in source lists and Continue reading; scrolling readers and external notebooks show larger artwork. Manual artwork survives later extraction and backups. Top-level `featured_image: {src?,alt,data?,origin?}` is additive local JSON; no SQLite schema, backend transport or cloud authorization change is made.
+
+Readability is supplemented with supported article/main subtitle, standfirst, excerpt and author-biography blocks from the original HTML. Missing blocks become deduplicated leading passages. This fixes the biography in the supplied Tascabile HTML; discovery remains best-effort for other layouts. Existing ready articles are not silently re-extracted: their source text, IDs, hashes and annotation locators are preserved. New captures/imports gain the new extraction behavior.
+
+Validation: `inline_links_and_covers_test.dart`, `article_html_test.dart` and `passage_media_test.dart` cover extraction/rendering, safe inline anchors, metadata artwork, EPUB cover declarations and local-data preservation. A temporary extractor probe against the downloaded Tascabile HTML recovered 41 passages, including its author biography and subtitle, and the featured JPEG URL. This verifies that HTML extraction only, not native share delivery, image download on a phone or device acceptance. See [decision 034](../decisions/034-inline-links-and-source-artwork.md).
+
+## Local ebook formats — 2026-10-30
+
+Import file accepts PDF, EPUB, MOBI and UTF-8 TXT, case-insensitively. EPUB retains its existing spine-ordered chapters, title, offline packaged raster images and declared cover. New MOBI files use the same extracted reader, search, notes, code-point highlights, local speech and reading modes. The file picker and bundled EN/IT/CA/ES copy advertise both ebook formats.
+
+`WorkspaceRepository.importLocal` saves original bytes before parsing, including malformed, encrypted or unsupported MOBI files. `LocalContent.document` emits `type: mobi` with existing passage IDs (`p0`, …), content/file hashes and HTTP(S) link ranges in Unicode code points. `MobiBook` validates the Palm database record table and MOBI header, concatenates text records before decoding UTF-8 or Windows-1252, and handles uncompressed/PalmDOC records and trailing metadata/overlap. File bounds stay 20 MiB; MOBI allows at most 10,000 records, 64 KiB expanded per text record and 2 MiB expanded text total. No new dependency, database migration, network request or cloud API is added. Existing sources/locators are not rewritten. UUIDs, notes, original downloads and ZIP backup use the existing contracts; cloud support for `mobi` is deferred with mobile sync.
+
+Limitations: DRM, KF8-only, HUFF/CDIC and other encodings are rejected explicitly. Dual MOBI/KF8 books use only the legacy rendition. MOBI images, automatic covers, internal file-position links, original typography and advanced dictionary/fixed-layout content are not reproduced. EPUB internal chapter navigation and encrypted archives retain their existing limitations. Unsupported files remain saved and exportable; conversion to a supported DRM-free EPUB must happen outside the app. Native Android/iOS picker behavior remains a device acceptance check.
+
+Validation: synthetic EPUB/MOBI fixtures exercise extraction, Unicode link offsets, spine order, PalmDOC operations, Windows-1252 punctuation, trailing records, malformed bounds, unsupported variants, SQLite originals, notes/highlights, stable UUIDs, retry and ZIP export with both source and backend HTTP clients forbidden.

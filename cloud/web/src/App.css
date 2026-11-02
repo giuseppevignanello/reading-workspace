@@ -32,11 +32,11 @@ button {
   border: 1px solid var(--border);
   border-radius: 7px;
   padding: 9px 13px;
-  background: white;
+  background: var(--surface);
   color: inherit;
 }
 button:hover {
-  background: #edf2e9;
+  background: var(--surface-soft);
 }
 button:disabled {
   opacity: 0.5;
@@ -112,15 +112,12 @@ label textarea {
   color: #2a4330;
 }
 .brand-mark {
-  display: inline-grid;
-  place-items: center;
-  background: #365e43;
-  color: white;
-  width: 31px;
-  height: 35px;
-  border-radius: 4px 10px 4px 4px;
-  font-family: "Libre Baskerville", Georgia, serif;
-  font-size: 23px;
+  display: block;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  border-radius: 6px;
 }
 .eyebrow {
   font-size: 10px;
@@ -1482,4 +1479,177 @@ mark.pink {
   .reading-card:hover {
     transform: none;
   }
+}
+
+/* Source notebooks keep bibliography, authored notes and writing actions legible. */
+.external-source-form label,
+.notebook-composer label {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.external-source-form input,
+.external-source-form textarea,
+.notebook-composer input {
+  width: 100%;
+  min-width: 0;
+}
+.source-bibliography {
+  padding: 28px;
+  margin: 18px 0 28px;
+  background: var(--surface);
+  border: 1px solid var(--border, #dce3d5);
+  border-radius: 20px;
+}
+.source-bibliography h1 {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.source-bibliography p {
+  max-width: 75ch;
+  white-space: pre-wrap;
+}
+.notebook-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 28px;
+  align-items: start;
+}
+.notebook-notes,
+.notebook-composer {
+  min-width: 0;
+}
+.notebook-composer {
+  position: sticky;
+  top: 24px;
+  padding: 24px;
+  border: 1px solid var(--border, #dce3d5);
+  border-radius: 20px;
+  background: var(--canvas);
+}
+.note-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+.note-actions button {
+  margin: 0;
+  min-height: 40px;
+}
+.note-location {
+  color: var(--link);
+  font-size: 13px;
+  font-weight: 600;
+}
+.notebook-empty {
+  padding: 24px;
+  border: 1px dashed var(--border, #dce3d5);
+  border-radius: 14px;
+  line-height: 1.7;
+}
+.note-card.is-editing {
+  border-color: var(--link);
+  box-shadow: 0 0 0 1px var(--link);
+}
+.notebook-attach {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border, #dce3d5);
+}
+.notebook-attach summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 6px 0;
+}
+.reference-bibliography {
+  white-space: pre-wrap;
+}
+.status.external {
+  white-space: normal;
+}
+.note-format-toolbar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 6px;
+  border-radius: 10px;
+}
+.note-format-toolbar button {
+  flex: 0 0 auto;
+  min-height: 38px;
+}
+.note-card {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.note-card > button {
+  margin-top: 8px;
+}
+@media (max-width: 1050px) {
+  .notebook-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .notebook-composer {
+    position: static;
+    grid-row: 1;
+  }
+}
+@media (max-width: 550px) {
+  .source-bibliography,
+  .notebook-composer {
+    padding: 18px;
+    border-radius: 14px;
+  }
+  .external-notebook .section-heading {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .external-source-form {
+    padding: 24px;
+  }
+}
+.note-body p:has(> br:only-child) {
+  line-height: 0.5;
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .topbar > div {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+.document-icon.external {
+  padding: 0;
+  font-size: 10px;
+  letter-spacing: 0.03em;
+}
+
+.reader-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.75rem 1rem;
+}
+.reader-search label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.reader-search input {
+  max-width: 100%;
+  min-width: 0;
+}
+mark.search-match {
+  background: #ffdc67;
+  color: #161616;
+  outline: 2px solid #9c4c00;
+  border-radius: 2px;
 }

@@ -68,6 +68,7 @@
 /* Begin PBXFileReference section */
 		A01700000000000000000005 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		A01700000000000000000006 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = es.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		A03000000000000000000001 /* ca */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ca; path = ca.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		A01700000000000000000007 /* it */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = it; path = it.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		A01700000000000000000002 /* LocalSpeech.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalSpeech.swift; sourceTree = "<group>"; };
 		138C1D95EC5FD12C884F84E7 /* ShareExtension.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
@@ -295,6 +296,7 @@
 				en,
 				es,
 				it,
+				ca,
 				Base,
 			);
 			mainGroup = 97C146E51CF9000F007C117D;
@@ -427,6 +429,7 @@
                 A01700000000000000000005 /* en */,
                 A01700000000000000000006 /* es */,
                 A01700000000000000000007 /* it */,
+                A03000000000000000000001 /* ca */,
             );
             name = InfoPlist.strings;
             sourceTree = "<group>";

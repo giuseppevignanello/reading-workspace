@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
 
 import '../data/document_export.dart';
@@ -9,6 +11,7 @@ Future<void> exportDocument(
   WorkspaceRepository repo,
   Map<String, dynamic> document,
 ) async {
+  final dialogTitle = tr(context, 'Export document');
   var format = 'pdf';
   var references = true;
   var sourceText = false;
@@ -17,21 +20,24 @@ Future<void> exportDocument(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
-        title: const Text('Export document'),
+        title: Text(tr(context, "Export document")),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
                 initialValue: format,
-                decoration: const InputDecoration(labelText: 'Format'),
+                isExpanded: true,
+                isDense: false,
+                itemHeight: null,
+                decoration: InputDecoration(labelText: tr(context, "Format")),
                 items: ['pdf', 'doc', 'txt', 'md']
                     .map(
                       (f) => DropdownMenuItem(
                         value: f,
                         child: Text(
                           f == 'doc'
-                              ? 'DOC (Word-compatible RTF)'
+                              ? tr(context, 'DOC (Word-compatible RTF)')
                               : f.toUpperCase(),
                         ),
                       ),
@@ -41,9 +47,9 @@ Future<void> exportDocument(
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Include references and highlights'),
-                subtitle: const Text(
-                  'Separate numbered references from your notes.',
+                title: Text(tr(context, "Include references and highlights")),
+                subtitle: Text(
+                  tr(context, "Separate numbered references from your notes."),
                 ),
                 value: references,
                 onChanged: (v) => setState(() => references = v),
@@ -51,12 +57,15 @@ Future<void> exportDocument(
               if (source)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Include source text'),
+                  title: Text(tr(context, "Include source text")),
                   value: sourceText,
                   onChanged: (v) => setState(() => sourceText = v),
                 ),
-              const Text(
-                'Exports current saved content. Source files and notes are preserved.',
+              Text(
+                tr(
+                  context,
+                  "Exports current saved content. Source files and notes are preserved.",
+                ),
               ),
             ],
           ),
@@ -64,11 +73,11 @@ Future<void> exportDocument(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(tr(context, "Cancel")),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Export'),
+            child: Text(tr(context, "Export")),
           ),
         ],
       ),
@@ -85,18 +94,21 @@ Future<void> exportDocument(
       sourceText: sourceText,
     );
     final bytes = await projection.bytes(format);
-    final name = projection.title
-        .replaceAll(RegExp(r'[^\p{L}\p{N} _-]', unicode: true), '_')
-        .trim();
     await saveDocumentExport(
       format: format,
-      fileName: '${name.isEmpty ? 'document' : name}.$format',
+      dialogTitle: dialogTitle,
+      fileName: documentExportFileName(projection.title, format),
       bytes: bytes,
     );
   } catch (error) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Export failed: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(context, "Export failed: {v0}", [errorText(context, error)]),
+          ),
+        ),
+      );
     }
   }
 }

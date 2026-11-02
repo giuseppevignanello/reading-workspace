@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -14,41 +16,61 @@ class NoteReferenceButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextButton.icon(
     icon: const Icon(Icons.link, size: 16),
-    label: const Text('See reference'),
+    label: Text(tr(context, "See reference")),
     onPressed: () => showDialog<void>(
       context: context,
-      builder: (dialogContext) {
+      builder: (context) {
         final uri = Uri.tryParse(reference['original_url'] as String? ?? '');
         final external =
             uri != null &&
             ['http', 'https'].contains(uri.scheme) &&
             uri.host.isNotEmpty;
         return AlertDialog(
-          title: Text(reference['title'] as String? ?? 'Source reference'),
+          title: Text(
+            reference['title'] as String? ?? tr(context, "Source reference"),
+          ),
           content: SingleChildScrollView(
             child: Text(
-              reference['quoted_text'] as String? ??
-                  'The original quotation is available in the linked source.',
+              reference['kind'] == 'external'
+                  ? [
+                          reference['author'],
+                          reference['citation'],
+                          reference['location'],
+                        ]
+                        .where((v) => v != null && v.toString().isNotEmpty)
+                        .join('\n')
+                  : reference['quoted_text'] as String? ??
+                        tr(
+                          context,
+                          "The original quotation is available in the linked source.",
+                        ),
             ),
           ),
           actions: [
             if (onOpenSource != null)
               TextButton(
                 onPressed: () {
-                  Navigator.pop(dialogContext);
+                  Navigator.pop(context);
                   onOpenSource!();
                 },
-                child: const Text('Go to passage'),
+                child: Text(
+                  tr(
+                    context,
+                    reference['kind'] == 'external'
+                        ? "Open notebook"
+                        : "Go to passage",
+                  ),
+                ),
               ),
             if (external)
               TextButton(
                 onPressed: () =>
                     launchUrl(uri, mode: LaunchMode.externalApplication),
-                child: const Text('Open original'),
+                child: Text(tr(context, "Open original")),
               ),
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Close reference'),
+              onPressed: () => Navigator.pop(context),
+              child: Text(tr(context, "Close reference")),
             ),
           ],
         );

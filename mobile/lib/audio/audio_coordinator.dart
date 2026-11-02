@@ -44,6 +44,8 @@ class AudioCoordinator extends ChangeNotifier {
       index = position;
     }
     switch (event['type']) {
+      case 'preparing':
+        state = ListeningState.preparing;
       case 'playing':
         activeVoiceId = event['voice'] is String
             ? event['voice'] as String

@@ -20,6 +20,7 @@ class FakeSpeech implements SpeechTransport {
   String? failureCode;
   String? playbackFailureCode;
   Completer<void>? dictateReady;
+  bool awaitsReady = false, readyBeforeReply = false;
   @override
   Stream<Map<String, dynamic>> get events => controller.stream;
   @override
@@ -35,7 +36,16 @@ class FakeSpeech implements SpeechTransport {
     if (method == 'dictate' && failureCode != null) {
       throw PlatformException(code: failureCode!);
     }
-    if (method == 'dictate') await dictateReady?.future;
+    if (method == 'dictate') {
+      if (readyBeforeReply) {
+        controller.add({
+          'type': 'dictationReady',
+          'session': arguments!['session'],
+        });
+      }
+      await dictateReady?.future;
+      if (awaitsReady) return {'awaitsReady': true};
+    }
     return null;
   }
 
@@ -44,6 +54,113 @@ class FakeSpeech implements SpeechTransport {
 }
 
 void main() {
+  for (final early in [false, true]) {
+    testWidgets(
+      'microphone readiness ${early ? 'before' : 'after'} reply preserves opening words',
+      (tester) async {
+        final bridge = FakeSpeech()
+          ..awaitsReady = true
+          ..readyBeforeReply = early;
+        final preferences = DictationLanguage(
+          read: () async => 'it-IT',
+          write: (_) async {},
+        );
+        String? captured;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: DictationDialog(
+                transport: bridge,
+                preferences: preferences,
+                inlineCapture: true,
+                onCaptured: (value) => captured = value,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final token = bridge.session('dictate');
+        if (!early) {
+          expect(
+            find.text('Preparing microphone… Wait before speaking.'),
+            findsOneWidget,
+          );
+          expect(find.text('Listening…'), findsNothing);
+          bridge.controller.add({'type': 'dictationReady', 'session': 'stale'});
+          await tester.pump();
+          expect(find.text('Listening…'), findsNothing);
+          await tester.pump(const Duration(seconds: 4));
+          bridge.controller.add({'type': 'dictationReady', 'session': token});
+          await tester.pump();
+        }
+        expect(find.text('Listening…'), findsOneWidget);
+        bridge.controller.add({
+          'type': 'transcript',
+          'session': token,
+          'text': 'Le prime parole',
+          'final': false,
+        });
+        bridge.controller.add({'type': 'dictationReady', 'session': token});
+        await tester.tap(find.text('Finish dictation'));
+        await tester.pump();
+        // A duplicate ready callback during finalization must not reopen capture.
+        bridge.controller.add({'type': 'dictationReady', 'session': token});
+        await tester.pump();
+        expect(find.text('Listening…'), findsNothing);
+        bridge.controller.add({
+          'type': 'transcript',
+          'session': token,
+          'text': 'Le prime parole e il resto.',
+          'final': true,
+        });
+        await tester.pump();
+        expect(captured, 'Le prime parole e il resto.');
+        await tester.pumpWidget(const SizedBox());
+        preferences.dispose();
+        await bridge.controller.close();
+      },
+    );
+  }
+
+  testWidgets(
+    'missing readiness times out and a late callback cannot reopen capture',
+    (tester) async {
+      final bridge = FakeSpeech()..awaitsReady = true;
+      final preferences = DictationLanguage(
+        read: () async => 'it-IT',
+        write: (_) async {},
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DictationDialog(
+              transport: bridge,
+              preferences: preferences,
+              inlineCapture: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final token = bridge.session('dictate');
+      await tester.pump(const Duration(seconds: 45));
+      await tester.pumpAndSettle();
+      expect(bridge.session('cancelDictation'), token);
+      bridge.controller.add({'type': 'dictationReady', 'session': token});
+      await tester.pump();
+      expect(find.text('Listening…'), findsNothing);
+      expect(
+        find.text(
+          'The microphone could not start. Check microphone access and try again.',
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+      preferences.dispose();
+      await bridge.controller.close();
+    },
+  );
+
   testWidgets(
     'system permission activity does not cancel preparing dictation; active background capture still cancels',
     (tester) async {
@@ -272,6 +389,42 @@ void main() {
       }
     },
   );
+  for (final newline in ['\n', '\r\n', '\r', '\u2028']) {
+    test(
+      'PDF narration rejoins physical lines and division markers: $newline',
+      () {
+        final raw =
+            'Header$newline😀 La lettura inter-$newline'
+            'nazionale prosegue${newline}senza pause. Fine.$newline$newline'
+            'Nuovo para\u0002grafo. Footer';
+        final view = ReaderText(
+          raw,
+          pdf: true,
+          reflow: true,
+          omitted: [
+            (start: 0, end: 'Header$newline'.length),
+            (start: raw.indexOf(' Footer'), end: raw.length),
+          ],
+        );
+        final chunks = speechChunks('page1', view, maxChars: 400);
+        expect(chunks.map((c) => c.text), [
+          '😀 La lettura internazionale prosegue senza pause.',
+          'Fine.',
+          'Nuovo paragrafo.',
+        ]);
+        expect(chunks.first.source.start, 'Header$newline'.runes.length);
+        expect(chunks.first.source.quote, contains('inter-$newline'));
+        expect(chunks.last.source.quote, 'Nuovo para\u0002grafo.');
+        final wordStart = chunks.first.text.indexOf('internazionale');
+        expect(
+          chunks.first.range(wordStart, wordStart + 14)!.quote,
+          'inter-${newline}nazionale',
+        );
+        expect(ReaderText(raw, pdf: true).text, raw.replaceAll('\u0002', ''));
+      },
+    );
+  }
+
   test('bounded chunks preserve decimals, abbreviations, emoji and combining marks', () {
     final raw = 'Sig. Rossi: 3.14 euro. Next sentence! ${'😀e\u0301' * 1300}';
     final chunks = speechChunks('p1', ReaderText(raw));

@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'dart:async';
 
 import '../audio/dictation_dialog.dart';
@@ -166,6 +168,8 @@ class NoteTextEditor extends StatefulWidget {
   final TextEditingController controller;
   final String label;
   final bool enabled, expands;
+  // Resizing Scaffold bodies remove their consumed MediaQuery keyboard inset.
+  final bool? keyboardVisible;
   final Future<void> Function()? beforeDictation;
   final SpeechTransport? speechTransport;
   const NoteTextEditor({
@@ -174,6 +178,7 @@ class NoteTextEditor extends StatefulWidget {
     required this.label,
     this.enabled = true,
     this.expands = false,
+    this.keyboardVisible,
     this.beforeDictation,
     this.speechTransport,
   });
@@ -344,32 +349,37 @@ class _NoteTextEditorState extends State<NoteTextEditor> {
 
   @override
   Widget build(BuildContext context) {
-    const tools = <(NoteStyle, String, String)>[
-      (NoteStyle.bold, 'Bold', 'B'),
-      (NoteStyle.italic, 'Italic', 'I'),
-      (NoteStyle.strike, 'Strikethrough', 'S̶'),
-      (NoteStyle.code, 'Inline code', '<>'),
-      (NoteStyle.heading, 'Heading', 'H'),
-      (NoteStyle.bullet, 'Bullet list', '•'),
-      (NoteStyle.numbered, 'Numbered list', '1.'),
-      (NoteStyle.quote, 'Quote', '❝'),
+    final colors = Theme.of(context).colorScheme;
+    final plain = rich.document.toPlainText().trim();
+    final words = plain.isEmpty ? 0 : plain.split(RegExp(r'\s+')).length;
+    final tools = <(NoteStyle, String, String)>[
+      (NoteStyle.bold, tr(context, "Bold"), 'B'),
+      (NoteStyle.italic, tr(context, "Italic"), 'I'),
+      (NoteStyle.strike, tr(context, "Strikethrough"), 'S̶'),
+      (NoteStyle.code, tr(context, "Inline code"), '<>'),
+      (NoteStyle.heading, tr(context, "Heading"), 'H'),
+      (NoteStyle.bullet, tr(context, "Bullet list"), '•'),
+      (NoteStyle.numbered, tr(context, "Numbered list"), '1.'),
+      (NoteStyle.quote, tr(context, "Quote"), '❝'),
     ];
     final editor = Semantics(
       label: widget.label,
       textField: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border.all(color: Theme.of(context).colorScheme.outline),
-          borderRadius: BorderRadius.circular(8),
+          color: colors.surface,
+          border: Border.all(color: colors.outlineVariant),
+          borderRadius: BorderRadius.circular(16),
         ),
         child: q.QuillEditor(
           controller: rich,
           focusNode: focus,
           scrollController: scroll,
-          config: const q.QuillEditorConfig(
+          config: q.QuillEditorConfig(
             expands: true,
-            padding: EdgeInsets.all(12),
-            placeholder: 'Write your note…',
+            padding: const EdgeInsets.all(16),
+            scrollBottomInset: 24,
+            placeholder: tr(context, "Write your note…"),
             onLaunchUrl: ignoreNoteUrl,
           ),
         ),
@@ -393,57 +403,101 @@ class _NoteTextEditorState extends State<NoteTextEditor> {
           mainAxisSize: widget.expands ? MainAxisSize.max : MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: 2,
+            Row(
               children: [
-                for (final tool in tools)
-                  Tooltip(
-                    message: tool.$2,
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(40, 44),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        backgroundColor:
-                            rich
-                                    .getSelectionStyle()
-                                    .attributes[attribute(tool.$1).key]
-                                    ?.value ==
-                                attribute(tool.$1).value
-                            ? Theme.of(context).colorScheme.secondaryContainer
-                            : null,
-                      ),
-                      onPressed: widget.enabled ? () => apply(tool.$1) : null,
-                      child: Text(
-                        tool.$3,
-                        semanticsLabel: tool.$2,
-                        style: TextStyle(
-                          fontWeight: tool.$1 == NoteStyle.bold
-                              ? FontWeight.bold
-                              : null,
-                          fontStyle: tool.$1 == NoteStyle.italic
-                              ? FontStyle.italic
-                              : null,
-                        ),
-                      ),
-                    ),
+                Expanded(
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelLarge,
                   ),
-                IconButton(
-                  tooltip: SpeechCopy().text('dictate'),
-                  onPressed: widget.enabled && !dictationOpen ? dictate : null,
-                  icon: const Icon(Icons.mic_none),
                 ),
-                IconButton(
-                  tooltip: 'Undo',
-                  onPressed: widget.enabled && rich.hasUndo ? rich.undo : null,
-                  icon: const Icon(Icons.undo),
+                Text(
+                  tr(context, '{v0} words', [words]),
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: colors.onSurfaceVariant),
                 ),
-                IconButton(
-                  tooltip: 'Redo',
-                  onPressed: widget.enabled && rich.hasRedo ? rich.redo : null,
-                  icon: const Icon(Icons.redo),
-                ),
+                if (widget.keyboardVisible ??
+                    (MediaQuery.viewInsetsOf(context).bottom > 0))
+                  IconButton(
+                    tooltip: tr(context, 'Hide keyboard'),
+                    onPressed: () => focus.unfocus(),
+                    icon: const Icon(Icons.keyboard_hide_outlined),
+                  ),
               ],
             ),
+            const SizedBox(height: 4),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final tool in tools)
+                      Tooltip(
+                        message: tool.$2,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(40, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            backgroundColor:
+                                rich
+                                        .getSelectionStyle()
+                                        .attributes[attribute(tool.$1).key]
+                                        ?.value ==
+                                    attribute(tool.$1).value
+                                ? Theme.of(context)
+                                      .colorScheme
+                                      .secondaryContainer
+                                : null,
+                          ),
+                          onPressed: widget.enabled
+                              ? () => apply(tool.$1)
+                              : null,
+                          child: Text(
+                            tool.$3,
+                            semanticsLabel: tool.$2,
+                            style: TextStyle(
+                              fontWeight: tool.$1 == NoteStyle.bold
+                                  ? FontWeight.bold
+                                  : null,
+                              fontStyle: tool.$1 == NoteStyle.italic
+                                  ? FontStyle.italic
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                    IconButton(
+                      tooltip: SpeechCopy().text('dictate'),
+                      onPressed: widget.enabled && !dictationOpen
+                          ? dictate
+                          : null,
+                      icon: const Icon(Icons.mic_none),
+                    ),
+                    IconButton(
+                      tooltip: tr(context, "Undo"),
+                      onPressed: widget.enabled && rich.hasUndo
+                          ? rich.undo
+                          : null,
+                      icon: const Icon(Icons.undo),
+                    ),
+                    IconButton(
+                      tooltip: tr(context, "Redo"),
+                      onPressed: widget.enabled && rich.hasRedo
+                          ? rich.redo
+                          : null,
+                      icon: const Icon(Icons.redo),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
             if (widget.expands)
               Expanded(child: editor)
             else

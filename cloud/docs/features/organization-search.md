@@ -70,3 +70,48 @@ Verification: all 50 web tests and 126 mobile tests pass. Web production build/l
 ## Mobile delete actions — 2026-10-23
 
 Source rows replace Archive with Delete file and notes; existing archived sources are not automatically modified. Writing-document rows now offer Export document and Delete document. All destructive actions require confirmation, with an explicit original/notes/notebook/highlight warning for source deletion. Deleting a writing document retains canonical source notes. Source deletion removes linked notebook records from Documents and search while preserving historical attachments in independent drafts. Refresh and subscribed sync reuse existing flows; anonymous mode performs no backend call. Data/version/tombstone contracts and local/cloud cascade validation are documented in [privacy and deletion](privacy-data.md#explicit-mobile-file-and-document-deletion--2026-10-23). These are individual mobile actions; web archive UI and bulk deletion are unchanged.
+
+## External sources in the library — 2026-10-30
+
+Source without a file appears in the top bar and empty library. Home/Library label the new `external` type explicitly, and Documents includes its notebook even when empty. Opening the source shows bibliography, notes and an editor with a responsive layout. Existing source-title/note-content search and organization endpoints remain applicable; there is no paper-source text to search. See [external sources](external-sources.md) for contracts, tests and limitations.
+
+## Visible search references — 2026-11-02
+
+Behavior: opening a general-search source result carries the submitted query
+into the web reader, jumps to the matching extracted text and marks it in yellow.
+Matching note/highlight results offer **Open matching source**, preferring their
+referenced passage. If a note-only query is absent from source text, a valid
+quoted source range is marked instead. The reader also offers **Find in text**,
+a word/phrase field, occurrence count, Previous/Next match and Clear search.
+Clearing removes the search mark; saved highlights remain. Late saved-progress
+responses cannot move a newly searched occurrence out of view.
+
+Implementation/contracts: `readerSearch.ts` matches literal case-insensitive
+substrings and translates JS UTF-16 boundaries to Unicode code points. General
+search prefers a literal phrase, then the first matching query token, because
+server FTS can match nonadjacent tokens/prefixes. Navigation query/locator fields
+on the client document are ephemeral and never submitted to the API or stored
+as annotations. `renderHighlights` splits display spans at saved/search boundaries
+so overlapping highlights retain exact source text and selection offsets.
+Authenticated subscribed access, tenant ownership, `/api/v1` payloads, UUIDs,
+originals, source hashes and stored annotation locators remain unchanged.
+
+Validation: web regressions cover general-search navigation, in-reader word/
+phrase matching, next/previous/clear/empty states, emoji/code-point offsets,
+note-reference fallback, saved/search overlap and a delayed progress response.
+The navigation test verifies no content mutation requests. Existing Python
+subscription, ownership and search-isolation regressions remain applicable.
+
+Limitations: this searches available extracted passage text, not original PDF
+page graphics or OCR. Metadata/title-only matches without an extracted occurrence
+show no fabricated body match. Note editors and external-source notebooks retain
+their existing presentation. Literal reader matching does not stem words, fold
+accents or span passages. Token fallback may identify only part of a general
+FTS query; stem-only matches without a literal token have no extracted mark.
+Browser/device visual and accessibility acceptance remain manual checks.
+
+Navigation state decision: [transient search navigation](../decisions/025-transient-search-navigation.md).
+
+Verification: all 58 web tests passed; production build and lint passed (the
+existing large-bundle advisory remains). Ten Python subscription, ownership and
+search regressions passed. These checks do not establish visual/device acceptance.

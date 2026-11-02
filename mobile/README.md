@@ -1,5 +1,32 @@
 # Reading Workspace Mobile
 
+Android browser sharing accepts formatted text and ClipData links, preserving
+the article URL when a preview image accompanies it. Unsupported shared content
+shows a message. See [capture behavior and device-verification limits](docs/features/capture.md#android-browser-share-reception--2026-11-02).
+
+Voice notes now distinguish microphone preparation from **Listening**. Wait for
+**Listening** before speaking; Android startup is asynchronous. See
+[dictation readiness](docs/features/audio.md#dictation-startup-readiness--2026-11-02).
+
+Launcher artwork, regeneration and safe update guidance: [app icon](docs/features/app-icon.md).
+
+PDF listening joins physical line wraps and split words without changing the
+visible document or annotations, including previously imported PDFs. See
+[PDF audio behavior and limits](docs/features/audio.md#pdf-speech-line-reflow--2026-11-02).
+
+While a reading voice prepares audio, the reader shows a spinner and a localized
+preparation message until playback starts. See [audio behavior](docs/features/audio.md).
+
+Optional neural reading voices are available in **Settings → Offline reading
+voices** and the reader's audio settings: Italian, Spanish, Catalan and English.
+Each voice downloads about 21 MB only when requested and occupies about 37 MB
+installed; allow roughly 100 MB free while installing. After installation,
+inference and playback stay on the phone. Voices can be removed independently.
+OS voices remain available; dictation assets are separate. See [audio behavior,
+validation and limits](docs/features/audio.md) and [decision 039](docs/decisions/039-downloadable-local-reading-voices.md).
+
+Document export filenames omit an existing source extension before adding the chosen output extension. Android verifies saved bytes and retries a mismatched write once; see [export behavior and limits](docs/features/document-export.md).
+
 Independent Flutter application for Android/iOS. This folder can become a separate repository. Builds and tests require only this folder and Flutter; no backend, web project, API URL, account or subscription is required.
 
 ```sh
@@ -12,7 +39,9 @@ flutter build apk --debug
 
 Keep the package/bundle identity and signing identity when updating an installed application, so the OS retains its existing databases and files. This change moves source directories; it does not rename installed SQLite databases, app groups, packages or bundles.
 
-The app reads and annotates local PDF/EPUB/TXT sources, captures articles directly from their original websites, organizes notes and collections, and exports workspace data/originals. Local audio uses installed offline platform capabilities. Importing links requires the source website; there are no backend, AI, telemetry or billing calls.
+The app reads and annotates local PDF/EPUB/MOBI/TXT sources, captures articles directly from their original websites, organizes notes and collections, and exports workspace data/originals. Local audio uses installed offline platform capabilities. Importing links requires the source website; there are no backend, AI, telemetry or billing calls.
+
+The interface supports English, Italian, Catalan and Spanish. It follows the phone’s preferred languages by default; Settings → App language offers a persistent local override and a return to the phone default. Home note cards show note content instead of “Untitled note”. See [interface language](docs/features/interface-language.md).
 
 Reader appearance is saved locally across books: three fonts, eight text sizes and six background choices, with a preview and shared controls in Settings and Reader settings. Original PDF pages keep their own appearance. See [reader settings](docs/features/reading.md).
 
@@ -23,3 +52,17 @@ Backups include the active workspace's saved records, originals, annotations, st
 Android requires the platform SDK matching `android/app/build.gradle.kts`. iOS requires Xcode, signing and the app group for Runner/ShareExtension. `configure-ios-share.rb` resolves its own project directory. Native signing, real-device speech/share behavior and store acceptance must be checked separately.
 
 [Standalone architecture](docs/standalone.md), [local reading](docs/features/local-first.md), [reader](docs/features/reading.md), [notes](docs/features/annotations.md), [audio](docs/features/audio.md).
+
+Sources without files are supported: use **+ → Source without a file** to add a paper book or other bibliographic source with title, optional author and edition. Its notebook accepts formatted notes with optional page/chapter labels. **Save and add to document** combines these notes with uploaded-source notes through the same shared identities and export flow. See [external sources](docs/features/external-sources.md).
+
+The source notebook also offers **Speak note**: dictate locally, review the transcription and accept to save it as a source note. Discard saves nothing; recordings are not retained.
+
+New article captures keep hyperlinks on the original words and recover supported article introductions/author biographies. Article featured images and declared EPUB covers are saved offline. **Set featured image** in a source’s Library menu, Reader settings or external-source notebook lets you add/replace artwork for any source, including PDF/TXT and paper books. See [capture](docs/features/capture.md) and [decision 034](docs/decisions/034-inline-links-and-source-artwork.md).
+
+MOBI imports support DRM-free legacy MOBI text with uncompressed or PalmDOC records (UTF-8/Windows-1252). KF8-only and HUFF/CDIC books are unsupported; originals remain available on failure. EPUB is already supported, including spine order and packaged images. See [ebook capture](docs/features/capture.md#local-ebook-formats--2026-10-30).
+
+Home includes up to three recent writing documents with direct editor access, and recent note previews show the linked source title when available. The refreshed layout adds a tonal header, Library/Documents shortcuts and themed cards. See [Home behavior and limits](docs/features/organization-search.md#mobile-home-refresh--2026-11-02).
+
+Writing keeps the active note above the keyboard with fixed save actions, a word count and a keyboard-dismiss control. Attached notes in writing documents open from a counted overview, leaving more room for authored text. See [keyboard-aware writing](docs/features/annotations.md#keyboard-aware-mobile-writing--2026-11-02).
+
+Documents, Search, Collections, Library, Settings and source-without-file notebooks share Home's tonal headers and rounded panels in both themes. See [workspace presentation](docs/features/organization-search.md#shared-workspace-presentation--2026-11-02).

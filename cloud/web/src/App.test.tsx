@@ -3,6 +3,7 @@ import { fillRich, selectRich } from "./test-editor";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   render,
+  act,
   screen,
   fireEvent,
   waitFor,
@@ -50,6 +51,10 @@ function workspaceFixture(
       return new Response(JSON.stringify({ version: 0, progress_value: 0 }));
     if (path.endsWith("/documents/7"))
       return new Response(JSON.stringify(source));
+    if (path.includes("/search?q="))
+      return new Response(
+        JSON.stringify({ documents: [source], notes, highlights }),
+      );
     if (path.includes("/documents?"))
       return new Response(JSON.stringify({ data: [source], last_page: 1 }));
     if (path.match(/highlights\/\d+$/) && method === "DELETE") {
@@ -184,6 +189,152 @@ function selectPassage(element: Element) {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe("Reading workspace", () => {
+  it("opens a general search result at the marked phrase and supports reader match navigation", async () => {
+    const fetchMock = workspaceFixture([], [], {
+      passages: [
+        { id: "p0", type: "p", text: "Opening paragraph." },
+        { id: "p1", type: "p", text: "😀 A CAFÉ phrase and café phrase." },
+      ],
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "⌕ Search" }));
+    fireEvent.change(
+      await screen.findByRole("textbox", { name: "Search saved sources" }),
+      {
+        target: { value: "café phrase" },
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          String(url).includes("/search?q="),
+        ),
+      ).toBe(true),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research source/ }),
+    );
+    const input = await screen.findByRole("textbox", {
+      name: "Search this text",
+    });
+    await waitFor(() =>
+      expect(document.querySelector("mark.search-match")).toHaveTextContent(
+        "CAFÉ phrase",
+      ),
+    );
+    expect(document.getElementById("p1")?.textContent).toBe(
+      "😀 A CAFÉ phrase and café phrase.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Next match" }));
+    expect(document.querySelector("mark.search-match")).toHaveTextContent(
+      "café phrase",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Previous match" }));
+    expect(document.querySelector("mark.search-match")).toHaveTextContent(
+      "CAFÉ phrase",
+    );
+    fireEvent.change(input, { target: { value: "missing" } });
+    expect(screen.getByText("No occurrences found.")).toBeInTheDocument();
+    expect(document.querySelector("mark.search-match")).toBeNull();
+    fireEvent.change(input, { target: { value: "café" } });
+    expect(document.querySelector("mark.search-match")).toHaveTextContent(
+      "CAFÉ",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(document.querySelector("mark.search-match")).toBeNull();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([, init]) => init?.method && init.method !== "GET",
+      ),
+    ).toHaveLength(0);
+  });
+
+  it("opens a matching note at its exact quoted source range when the query exists only in the note", async () => {
+    const note = {
+      id: 11,
+      document_id: 7,
+      body: "a reflection",
+      version: 1,
+      metadata_json: {
+        source_reference: {
+          title: "Research source",
+          quoted_text: "café",
+          locator_json: {
+            passage_id: "p0",
+            start: 2,
+            end: 6,
+            content_hash: "hash",
+          },
+        },
+      },
+    };
+    workspaceFixture([], [note]);
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "⌕ Search" }));
+    fireEvent.change(
+      await screen.findByRole("textbox", { name: "Search saved sources" }),
+      { target: { value: "reflection" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open matching source" }),
+    );
+    await waitFor(() =>
+      expect(document.querySelector("mark.search-match")).toHaveTextContent(
+        "café",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(document.querySelector("mark.search-match")).toBeNull();
+  });
+
+  it("keeps a newly searched occurrence visible when saved progress arrives late", async () => {
+    const fetchMock = workspaceFixture([], [], {
+      passages: [
+        { id: "p0", type: "p", text: "Opening paragraph." },
+        { id: "p1", type: "p", text: "The target phrase." },
+      ],
+    });
+    const originalFetch = fetchMock.getMockImplementation()!;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fetchMock.mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/documents/7/progress")) {
+        await gate;
+        return new Response(
+          JSON.stringify({
+            version: 0,
+            progress_value: 0,
+            position_data_json: { passage_id: "p0" },
+          }),
+        );
+      }
+      return originalFetch(url, init);
+    });
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research source/ }),
+    );
+    fireEvent.change(
+      await screen.findByRole("textbox", { name: "Search this text" }),
+      { target: { value: "target phrase" } },
+    );
+    expect(document.querySelector(".search-match")).toHaveTextContent(
+      "target phrase",
+    );
+    const callsBeforeProgress = scrolled.mock.calls.length;
+    await act(async () => {
+      release();
+      await gate;
+    });
+    expect(scrolled.mock.calls.length).toBe(callsBeforeProgress);
+    scrolled.mockRestore();
+  });
+
   it("home prioritizes reading and links to search, library and documents", async () => {
     workspaceFixture(
       [],

@@ -7,7 +7,15 @@ from sqlalchemy import select
 
 from .db import Entity, Job, now
 from .extraction import normalize_url
-from .schemas import Capture, DocumentUpdate, Group, HighlightCreate, NoteCreate, Progress
+from .schemas import (
+    Capture,
+    DocumentUpdate,
+    ExternalSource,
+    Group,
+    HighlightCreate,
+    NoteCreate,
+    Progress,
+)
 from .security import fail
 
 KINDS = ("documents", "notes", "highlights", "reading_progress", "collections", "tags")
@@ -199,12 +207,42 @@ def update_document(db, uid, entity_id, payload):
     )
 
 
+def create_external_source(db, uid, payload):
+    data = validate(ExternalSource, payload)
+    return create(
+        db,
+        uid,
+        "documents",
+        {
+            "type": "external",
+            "title": data["title"].strip(),
+            "author": data.get("author", "").strip(),
+            "metadata_json": {
+                "citation": data.get("citation", "").strip(),
+                "source_uuid": str(uuid.uuid4()),
+            },
+            "captured_at": now(),
+            "reading_status": "unread",
+            "archived": False,
+        },
+    )
+
+
 def create_note(db, uid, payload):
     data = validate(NoteCreate, payload)
     draft = data.pop("kind", None) == "draft"
-    if draft and (data.get("document_id") or data.get("highlight_id") or data.get("locator_json")):
+    if draft and any(
+        data.get(k) is not None
+        for k in (
+            "document_id",
+            "highlight_id",
+            "locator_json",
+            "selected_text",
+            "external_location",
+        )
+    ):
         fail(422, "Drafts cannot be source annotations.")
-    if not draft and not data.get("body"):
+    if not draft and not (data.get("body") or "").strip():
         fail(422, "A note needs text.")
     document = own(db, uid, "documents", data["document_id"]) if data.get("document_id") else None
     if data.get("highlight_id"):
@@ -214,7 +252,20 @@ def create_note(db, uid, payload):
         document = own(db, uid, "documents", highlight.data["document_id"])
         data["document_id"] = document.id
     metadata = {"kind": "draft", "references": []} if draft else {"note_key": str(uuid.uuid4())}
-    if data.get("locator_json"):
+    if document and document.data.get("type") == "external":
+        if any(data.get(k) is not None for k in ("locator_json", "selected_text", "highlight_id")):
+            fail(422, "External sources cannot have passage anchors.")
+        metadata["source_reference"] = {
+            "kind": "external",
+            "source_uuid": document.data["metadata_json"]["source_uuid"],
+            "title": document.data["title"],
+            "author": document.data.get("author", ""),
+            "citation": document.data["metadata_json"].get("citation", ""),
+            "location": (data.get("external_location") or "").strip(),
+        }
+    elif data.get("external_location") is not None:
+        fail(422, "Manual locations require an external source.")
+    elif data.get("locator_json"):
         if not document:
             fail(422, "A passage note needs a source.")
         loc = selection(document, data)
@@ -225,6 +276,7 @@ def create_note(db, uid, payload):
             "locator_json": loc,
             "quoted_text": data.get("selected_text"),
         }
+    data.pop("external_location", None)
     data.pop("locator_json", None)
     data.pop("selected_text", None)
     return create(
@@ -268,13 +320,24 @@ def update_note(db, uid, entity_id, payload):
     if (
         not isinstance(body, str)
         or len(body) > 100000
-        or (not draft and not body)
+        or (not draft and not body.strip())
         or (not draft and "title" in payload)
     ):
         fail(422, "Invalid note content.")
     if not draft:
         adopt_legacy(db, uid, item)
     data = {"body": body}
+    if "external_location" in payload:
+        location = payload["external_location"]
+        metadata = copy.deepcopy(item.data.get("metadata_json", {}))
+        if (
+            not isinstance(location, str)
+            or len(location) > 255
+            or metadata.get("source_reference", {}).get("kind") != "external"
+        ):
+            fail(422, "Invalid external source location.")
+        metadata["source_reference"]["location"] = location.strip()
+        data["metadata_json"] = metadata
     if draft:
         metadata = copy.deepcopy(item.data.get("metadata_json", {}))
         metadata.setdefault("legacy_body", item.data.get("body", ""))

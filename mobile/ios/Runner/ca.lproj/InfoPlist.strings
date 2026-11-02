@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Dicta notes editables en aquest dispositiu. No es desen gravacions.";
+"NSSpeechRecognitionUsageDescription" = "Converteix la veu en text de notes utilitzant només el reconeixement local.";

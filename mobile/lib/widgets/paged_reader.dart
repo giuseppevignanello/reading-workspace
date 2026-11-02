@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
 
 import 'reader_text.dart';
@@ -272,7 +274,7 @@ class PagedReaderState extends State<PagedReader> {
         });
       }
       if (_pages.isEmpty) {
-        return const Center(child: Text('No extracted text available.'));
+        return Center(child: Text(tr(context, "No extracted text available.")));
       }
       return Column(
         children: [
@@ -341,16 +343,16 @@ class PagedReaderState extends State<PagedReader> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 IconButton(
-                  tooltip: 'Previous page',
+                  tooltip: tr(context, "Previous page"),
                   onPressed: _page == 0 ? null : () => _turn(_page - 1),
                   icon: const Icon(Icons.chevron_left),
                 ),
                 Text(
-                  'Page ${_page + 1}',
-                  semanticsLabel: 'Reading page ${_page + 1}',
+                  tr(context, "Page {v0}", [_page + 1]),
+                  semanticsLabel: tr(context, "Reading page {v0}", [_page + 1]),
                 ),
                 IconButton(
-                  tooltip: 'Next page',
+                  tooltip: tr(context, "Next page"),
                   onPressed: _page + 1 == _pages.length && _done
                       ? null
                       : () => _turn(_page + 1),

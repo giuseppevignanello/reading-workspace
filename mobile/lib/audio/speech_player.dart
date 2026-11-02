@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -12,6 +14,7 @@ import 'native_speech.dart';
 import 'speech_copy.dart';
 import 'speech_text.dart';
 import 'speech_language.dart';
+import 'voice_pack_manager.dart';
 
 class SpeechPlayer extends StatefulWidget {
   final WorkspaceRepository repo;
@@ -143,7 +146,9 @@ class SpeechPlayerState extends State<SpeechPlayer>
     if (!mounted) return;
     final chunks = <SpeechChunk>[];
     for (final p in widget.passages) {
-      chunks.addAll(speechChunks(p['id'] as String, widget.display(p)));
+      chunks.addAll(
+        speechChunks(p['id'] as String, widget.display(p), maxChars: 400),
+      );
     }
     final uuid = await widget.repo.store.identity(
       'documents',
@@ -332,7 +337,10 @@ class SpeechPlayerState extends State<SpeechPlayer>
         a?.state == ListeningState.playing ||
         a?.state == ListeningState.preparing;
     return [
-      Text('Audio settings', style: Theme.of(context).textTheme.titleLarge),
+      Text(
+        tr(context, "Audio settings"),
+        style: Theme.of(context).textTheme.titleLarge,
+      ),
       DropdownButtonFormField<int>(
         initialValue: sleep,
         isExpanded: true,
@@ -358,7 +366,9 @@ class SpeechPlayerState extends State<SpeechPlayer>
           key: ValueKey('section:${a.chunks[a.index].passageId}'),
           initialValue: a.chunks[a.index].passageId,
           isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Start from section'),
+          decoration: InputDecoration(
+            labelText: tr(context, "Start from section"),
+          ),
           items: [
             for (final p in widget.passages.where(
               (p) => a.chunks.any((c) => c.passageId == p['id']),
@@ -393,13 +403,23 @@ class SpeechPlayerState extends State<SpeechPlayer>
               update(() => a.index = target);
               if (preferences.value == 'auto') await loadVoices();
             },
-            child: const Text('Use current reading section'),
+            child: Text(tr(context, "Use current reading section")),
           ),
       ],
       if (loading) Text(copy.text('loading')),
       if (a != null && a.chunks.isEmpty) Text(copy.text('empty')),
       if (!loading && voices.isEmpty)
         Text(copy.text(languageError ?? 'unavailable')),
+      TextButton.icon(
+        icon: const Icon(Icons.download_outlined),
+        label: Text(tr(context, 'Offline reading voices')),
+        onPressed: () async {
+          await a?.stop();
+          if (!context.mounted) return;
+          await showVoicePacks(context);
+          if (mounted) await loadVoices();
+        },
+      ),
       TextButton.icon(
         icon: const Icon(Icons.settings_voice),
         label: Text(copy.text('speech_settings')),
@@ -485,6 +505,7 @@ class SpeechPlayerState extends State<SpeechPlayer>
 
   @override
   Widget build(BuildContext context) {
+    Localizations.localeOf(context);
     final a = audio;
     final playable =
         voice != null && a != null && a.chunks.isNotEmpty && !loading;
@@ -524,7 +545,7 @@ class SpeechPlayerState extends State<SpeechPlayer>
                     onPressed: a?.stop,
                   ),
                   IconButton(
-                    tooltip: 'Stop and close listening',
+                    tooltip: tr(context, "Stop and close listening"),
                     icon: const Icon(Icons.stop_circle_outlined),
                     onPressed: () async {
                       await a?.stop();
@@ -559,6 +580,24 @@ class SpeechPlayerState extends State<SpeechPlayer>
                   ),
                 ],
               ),
+              if (a?.state == ListeningState.preparing)
+                Semantics(
+                  liveRegion: true,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: Row(
+                      children: [
+                        const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(copy.text('preparing_voice'))),
+                      ],
+                    ),
+                  ),
+                ),
               if (loading) Text(copy.text('loading')),
               if (a != null && a.chunks.isEmpty) Text(copy.text('empty')),
               if (!loading && voices.isEmpty)

@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -314,7 +316,7 @@ class GuidedReaderState extends State<GuidedReader>
                   child: SizedBox(
                     width: _width + ReaderAnnotations.gutter,
                     child: !_hasUnit
-                        ? const Text('No extracted text available.')
+                        ? Text(tr(context, "No extracted text available."))
                         : widget.textBuilder(
                             widget.passages[_passage],
                             _display,
@@ -339,14 +341,14 @@ class GuidedReaderState extends State<GuidedReader>
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   IconButton(
-                    tooltip: 'Previous guided segment',
+                    tooltip: tr(context, "Previous guided segment"),
                     onPressed: !_hasUnit ? null : () => _step(-1),
                     icon: const Icon(Icons.skip_previous),
                   ),
                   IconButton(
                     tooltip: _playing
-                        ? 'Pause guided reading'
-                        : 'Start guided reading',
+                        ? tr(context, "Pause guided reading")
+                        : tr(context, "Start guided reading"),
                     onPressed: !_hasUnit
                         ? null
                         : () {
@@ -362,16 +364,22 @@ class GuidedReaderState extends State<GuidedReader>
                     icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
                   ),
                   IconButton(
-                    tooltip: 'Next guided segment',
+                    tooltip: tr(context, "Next guided segment"),
                     onPressed: !_hasUnit ? null : () => _step(1),
                     icon: const Icon(Icons.skip_next),
                   ),
                   DropdownButton<bool>(
                     value: widget.lines,
                     underline: const SizedBox.shrink(),
-                    items: const [
-                      DropdownMenuItem(value: false, child: Text('Sentences')),
-                      DropdownMenuItem(value: true, child: Text('Lines')),
+                    items: [
+                      DropdownMenuItem(
+                        value: false,
+                        child: Text(tr(context, "Sentences")),
+                      ),
+                      DropdownMenuItem(
+                        value: true,
+                        child: Text(tr(context, "Lines")),
+                      ),
                     ],
                     onChanged: (value) {
                       pause();
@@ -380,9 +388,9 @@ class GuidedReaderState extends State<GuidedReader>
                   ),
                 ],
               ),
-              Text('${widget.wordsPerMinute} words/min'),
+              Text(tr(context, "{v0} words/min", [widget.wordsPerMinute])),
               Slider(
-                label: 'Guided words per minute',
+                label: tr(context, "Guided words per minute"),
                 min: 100,
                 max: 1000,
                 divisions: 36,

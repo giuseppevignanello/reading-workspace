@@ -71,6 +71,7 @@ class ReaderRepository extends WorkspaceRepository {
     int? documentId,
     int? highlightId,
     Map<String, dynamic>? sourceReference,
+    String? externalLocation,
   }) async {
     final note = <String, dynamic>{
       'id': -10,
@@ -118,6 +119,7 @@ class ReaderRepository extends WorkspaceRepository {
     Map<String, dynamic> note,
     String body, {
     String? title,
+    String? externalLocation,
   }) async {
     final records = (store as ReaderStore).notes;
     final index = records.indexWhere((n) => n['id'] == note['id']);
@@ -498,6 +500,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Attached notes (1)'));
+      await tester.pumpAndSettle();
       expect(find.text('Only my thought'), findsOneWidget);
       expect(find.text('Original quotation'), findsNothing);
       expect(opened, isNull);
@@ -554,6 +558,35 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpAndSettle();
+      final documentEditor = tester
+          .widget<q.QuillEditor>(find.byType(q.QuillEditor))
+          .controller;
+      documentEditor.replaceText(
+        0,
+        0,
+        'Writing in progress',
+        const TextSelection.collapsed(offset: 19),
+      );
+      await tester.tap(find.byType(q.QuillEditor));
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 320 * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      final viewport = tester.getRect(find.byType(q.QuillEditor));
+      expect(viewport.height, greaterThan(100));
+      expect(viewport.bottom, lessThanOrEqualTo(844 - 320));
+      expect(documentEditor.document.toPlainText(), 'Writing in progress\n');
+      expect(find.text('Shared text'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Hide keyboard'));
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Attached notes (1)'));
+      await tester.pumpAndSettle();
       expect(find.text('Shared text'), findsOneWidget);
       await tester.tap(find.text('Edit note'));
       await tester.pumpAndSettle();
@@ -575,6 +608,8 @@ void main() {
         const TextSelection.collapsed(offset: 15),
       );
       await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Attached notes (1)'));
       await tester.pumpAndSettle();
       expect(find.text('Globally edited'), findsOneWidget);
       expect(

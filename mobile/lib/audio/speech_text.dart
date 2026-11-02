@@ -23,7 +23,12 @@ class SpeechChunk {
 
 /// Conservative sentence groups, bounded below Android's utterance ceiling.
 /// Abbreviations/decimals are kept together. No guessed pronunciation rewriting.
-List<SpeechChunk> speechChunks(String passageId, ReaderText display) {
+List<SpeechChunk> speechChunks(
+  String passageId,
+  ReaderText display, {
+  int maxChars = 1800,
+}) {
+  if (maxChars < 32 || maxChars > 1800) throw ArgumentError.value(maxChars);
   final result = <SpeechChunk>[];
   final text = display.text;
   var start = 0;
@@ -61,12 +66,12 @@ List<SpeechChunk> speechChunks(String passageId, ReaderText display) {
   };
   for (var i = 0; i < text.length; i++) {
     final char = text[i];
-    if (i - start >= 1500 && char.trim().isEmpty) {
+    if (i - start >= maxChars * 5 ~/ 6 && char.trim().isEmpty) {
       add(i + 1);
       continue;
     }
     // Hard bound for pathological unbroken strings; never cut a surrogate pair.
-    if (i - start >= 1800) {
+    if (i - start >= maxChars) {
       final unit = text.codeUnitAt(i);
       if (unit < 0xdc00 || unit > 0xdfff) add(i);
     }

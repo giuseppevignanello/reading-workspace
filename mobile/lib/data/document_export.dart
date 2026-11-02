@@ -46,7 +46,11 @@ class DocumentExport {
         (p) => p['id'] == locator['passage_id'],
       );
       final page = index < 0 ? null : passages[index]['page'];
-      final position = page != null
+      final position = ref['kind'] == 'external'
+          ? ((ref['location'] ?? '').toString().isEmpty
+                ? 'External source'
+                : ref['location'].toString())
+          : page != null
           ? 'Page $page'
           : index >= 0
           ? 'Position ${index + 1}'
@@ -54,6 +58,8 @@ class DocumentExport {
       final number = ++referenceNumber;
       refs[sections.length] = [
         'Reference [$number]: ${ref['title'] ?? source?['title'] ?? 'Source'} — $position',
+        if ((ref['author'] ?? '').toString().isNotEmpty) '${ref['author']}',
+        if ((ref['citation'] ?? '').toString().isNotEmpty) '${ref['citation']}',
         if (locator['start'] != null)
           'Characters ${locator['start']}–${locator['end']} (exclusive end)',
         if (ref['original_url'] != null) '${ref['original_url']}',

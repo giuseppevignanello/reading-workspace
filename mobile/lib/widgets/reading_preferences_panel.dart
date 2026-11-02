@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
 
 import '../data/reading_preferences.dart';
@@ -33,7 +35,11 @@ class _ReadingPreferencesPanelState extends State<ReadingPreferencesPanel> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Could not load reading settings: $e');
+        setState(
+          () => _error = tr(context, "Could not load reading settings: {v0}", [
+            e,
+          ]),
+        );
       }
     }
   }
@@ -58,7 +64,11 @@ class _ReadingPreferencesPanelState extends State<ReadingPreferencesPanel> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Could not save reading settings: $e');
+        setState(
+          () => _error = tr(context, "Could not save reading settings: {v0}", [
+            e,
+          ]),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -70,28 +80,39 @@ class _ReadingPreferencesPanelState extends State<ReadingPreferencesPanel> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text('Reading settings', style: Theme.of(context).textTheme.titleLarge),
-      const Text(
-        'Applies to all extracted reading text in this workspace. Repeated PDF page margins are detected automatically; original files stay unchanged.',
+      Text(
+        tr(context, "Reading settings"),
+        style: Theme.of(context).textTheme.titleLarge,
+      ),
+      Text(
+        tr(
+          context,
+          "Applies to all extracted reading text in this workspace. Repeated PDF page margins are detected automatically; original files stay unchanged.",
+        ),
       ),
       SwitchListTile(
-        title: const Text('Hide repeated headers'),
+        title: Text(tr(context, "Hide repeated headers")),
         value: _value?.hideHeaders ?? false,
         onChanged: _value == null || _saving ? null : (v) => _save(true, v),
       ),
       SwitchListTile(
-        title: const Text('Hide repeated footers'),
-        subtitle: const Text('Keep off to retain footer text and references.'),
+        title: Text(tr(context, "Hide repeated footers")),
+        subtitle: Text(
+          tr(context, "Keep off to retain footer text and references."),
+        ),
         value: _value?.hideFooters ?? false,
         onChanged: _value == null || _saving ? null : (v) => _save(false, v),
       ),
-      const Text(
-        'Requires repeated text at explicit page boundaries. Unique footnotes and documents without page boundaries are kept.',
+      Text(
+        tr(
+          context,
+          "Requires repeated text at explicit page boundaries. Unique footnotes and documents without page boundaries are kept.",
+        ),
       ),
       if (_error != null) ...[
         Text(_error!, style: const TextStyle(color: Colors.red)),
         if (_value == null)
-          TextButton(onPressed: _load, child: const Text('Retry')),
+          TextButton(onPressed: _load, child: Text(tr(context, "Retry"))),
       ],
     ],
   );

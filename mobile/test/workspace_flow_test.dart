@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:mobile/l10n/app_language.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -33,6 +37,7 @@ void main() {
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
     appAppearance.value = ThemeMode.light;
+    appLanguage.value = 'system';
     shares = StreamController<List<SharedMediaFile>>();
     ReceiveSharingIntent.setMockValues(
       initialMedia: [],
@@ -78,6 +83,134 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );
   }
+
+  testWidgets('general search opens and marks the matching phrase locally', (
+    tester,
+  ) async {
+    final source = (await tester.runAsync(
+      () => repo.importLocal(
+        Uint8List.fromList(
+          utf8.encode('😀 Opening paragraph.\n\nThe needle phrase is here.'),
+        ),
+        'Search fixture.txt',
+      ),
+    ))!;
+    final before = await tester.runAsync(
+      () => store.get('documents', source['id']),
+    );
+    await tester.pumpWidget(ReadingApp(repository: repo));
+    await until(tester, () => find.byType(NavigationBar).evaluate().isNotEmpty);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Search'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'needle phrase');
+    await until(
+      tester,
+      () => find
+          .widgetWithText(ListTile, 'Search fixture.txt')
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.tap(find.widgetWithText(ListTile, 'Search fixture.txt'));
+    await until(tester, () => find.byType(SourceReader).evaluate().isNotEmpty);
+    await until(
+      tester,
+      () => find
+          .byWidgetPredicate((w) => w is SelectableText && w.textSpan != null)
+          .evaluate()
+          .isNotEmpty,
+    );
+    final marked = <String>[];
+    for (final text in tester.widgetList<SelectableText>(
+      find.byType(SelectableText),
+    )) {
+      text.textSpan?.visitChildren((span) {
+        if (span is TextSpan &&
+            span.style?.backgroundColor == const Color(0xffffd966)) {
+          marked.add(span.text ?? '');
+        }
+        return true;
+      });
+    }
+    expect(marked.join(), 'needle phrase');
+    await tester.runAsync(() async {
+      expect(await store.get('documents', source['id']), before);
+      expect(await store.all('highlights'), isEmpty);
+      expect(await store.all('notes'), isEmpty);
+    });
+    expect(backendCalls, 0);
+    await finish(tester);
+  });
+
+  testWidgets('UI language changes in open settings and retains local notes', (
+    tester,
+  ) async {
+    const speechChannel = MethodChannel('reading_workspace/local_speech');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(speechChannel, (_) async => []);
+    addTearDown(() => messenger.setMockMethodCallHandler(speechChannel, null));
+    tester.binding.platformDispatcher.localesTestValue = [
+      const Locale('en', 'GB'),
+    ];
+    addTearDown(tester.binding.platformDispatcher.clearLocalesTestValue);
+    final note = (await tester.runAsync(
+      () => repo.createNote('**Original** 😀 {v0}'),
+    ))!;
+    final before = await tester.runAsync(() => store.all('notes'));
+    await tester.pumpWidget(ReadingApp(repository: repo));
+    await until(tester, () => find.byType(NavigationBar).evaluate().isNotEmpty);
+    expect(find.text('Original 😀 {v0}'), findsOneWidget);
+    expect(find.text('Untitled note'), findsNothing);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    var current = 'system';
+    for (final choice in [
+      ('it', 'Italiano', 'Tema scuro', 'Lingua audio · letture e note'),
+      ('ca', 'Català', 'Tema fosc', 'Idioma d’àudio · lectures i notes'),
+      ('es', 'Español', 'Tema oscuro', 'Idioma de audio · lecturas y notas'),
+      ('en', 'English', 'Dark theme', 'Audio language · all reading and notes'),
+    ]) {
+      await tester.tap(find.byKey(ValueKey(current)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(choice.$2).last);
+      await tester.pumpAndSettle();
+      expect(find.text(choice.$3), findsOneWidget);
+      expect(find.text(choice.$4), findsOneWidget);
+      expect(appLanguage.value, choice.$1);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      expect(
+        await const FlutterSecureStorage().read(key: 'app_language'),
+        choice.$1,
+      );
+      current = choice.$1;
+    }
+    tester.binding.platformDispatcher.localesTestValue = [const Locale('it')];
+    await tester.pumpAndSettle();
+    expect(find.text('Dark theme'), findsOneWidget);
+    // The default follows changes in the phone's preferred-language list.
+    await tester.runAsync(() => appLanguage.choose('system'));
+    tester.binding.platformDispatcher.localesTestValue = [
+      const Locale('fr'),
+      const Locale('ca', 'ES'),
+    ];
+    await tester.pumpAndSettle();
+    expect(find.text('Tema fosc'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Tema fosc'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Configuració'), findsOneWidget);
+    await tester.runAsync(() async {
+      expect(await store.all('notes'), before);
+      expect(
+        (await store.get('notes', note['id']))!['body'],
+        '**Original** 😀 {v0}',
+      );
+    });
+    expect(backendCalls, 0);
+    expect(tester.takeException(), isNull);
+    await finish(tester);
+  });
 
   testWidgets(
     'settings exposes local backup actions without service or account UI',
@@ -159,6 +292,11 @@ void main() {
       await tester.tap(find.widgetWithText(NavigationDestination, 'Library'));
       await tester.pumpAndSettle();
       expect(find.text('All saved sources'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Research'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Research'), findsOneWidget);
       await tester.tap(find.text('New'));
       await tester.pumpAndSettle();
@@ -191,6 +329,13 @@ void main() {
       await until(
         tester,
         () => find.byTooltip('Add document or link').evaluate().isNotEmpty,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byIcon(Icons.upload_file),
+        ),
+        findsNothing,
       );
       await tester.tap(find.byTooltip('Add document or link'));
       await tester.pumpAndSettle();
@@ -240,6 +385,53 @@ void main() {
       await finish(tester);
     },
   );
+  testWidgets('unsupported cold shares show an error after startup', (
+    tester,
+  ) async {
+    ReceiveSharingIntent.setMockValues(
+      initialMedia: [
+        SharedMediaFile(
+          path: 'Article title without a URL',
+          type: SharedMediaType.text,
+        ),
+      ],
+      mediaStream: shares.stream,
+    );
+    await tester.pumpWidget(ReadingApp(repository: repo));
+    await until(
+      tester,
+      () => find.textContaining('No web link was found').evaluate().isNotEmpty,
+    );
+    expect(tester.takeException(), isNull);
+    expect(backendCalls, 0);
+    await finish(tester);
+  });
+  testWidgets('unsupported shares show an error that survives resume', (
+    tester,
+  ) async {
+    await tester.pumpWidget(ReadingApp(repository: repo));
+    await until(
+      tester,
+      () => find.text('Your library starts here').evaluate().isNotEmpty,
+    );
+    shares.add([
+      SharedMediaFile(
+        path: '/cache/chrome-preview.png',
+        type: SharedMediaType.image,
+      ),
+    ]);
+    const message = 'No web link was found in the shared content.';
+    await until(tester, () => find.text(message).evaluate().isNotEmpty);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+    expect(find.textContaining(message), findsOneWidget);
+    await tester.runAsync(
+      () async => expect(await store.all('documents'), isEmpty),
+    );
+    expect(backendCalls, 0);
+    await finish(tester);
+  });
   testWidgets('cold and warm shares remain visible on Home and can be opened', (
     tester,
   ) async {
@@ -389,7 +581,9 @@ void main() {
             find.byType(SourceReader).evaluate().isNotEmpty &&
             find.text('Second passage').evaluate().isNotEmpty,
       );
-      await tester.tap(find.byTooltip('Reading settings'));
+      await tester.runAsync(
+        () => tester.tap(find.byTooltip('Reading settings')),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(SwitchListTile, 'Dark theme'));
       await tester.pumpAndSettle();
@@ -399,7 +593,7 @@ void main() {
         Theme.of(tester.element(find.byType(SourceReader))).brightness,
         Brightness.dark,
       );
-      await tester.pageBack();
+      await tester.runAsync(() => tester.pageBack());
       await tester.pumpAndSettle();
       expect(
         Theme.of(tester.element(find.text('Recently saved'))).brightness,
@@ -414,4 +608,107 @@ void main() {
       await finish(tester);
     },
   );
+  testWidgets(
+    'external sources open a notebook from onboarding, library and Documents before the first note',
+    (tester) async {
+      await tester.pumpWidget(ReadingApp(repository: repo));
+      await until(
+        tester,
+        () => find.text('Source without a file').evaluate().isNotEmpty,
+      );
+      await tester.tap(find.text('Source without a file'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).at(0), 'Paper source');
+      await tester.tap(find.text('Create notebook'));
+      await until(
+        tester,
+        () => find.text('Source notebook').evaluate().isNotEmpty,
+      );
+      expect(find.byType(SourceReader), findsNothing);
+      expect(find.text('New note'), findsOneWidget);
+      await tester.pageBack();
+      await until(
+        tester,
+        () => find.text('Recently saved').evaluate().isNotEmpty,
+      );
+      await tester.tap(find.text('Paper source'));
+      await until(
+        tester,
+        () => find.text('Source notebook').evaluate().isNotEmpty,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Documents').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Paper source — notes'), findsOneWidget);
+      await tester.tap(find.text('Paper source — notes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open notebook'));
+      await until(
+        tester,
+        () => find.text('Source notebook').evaluate().isNotEmpty,
+      );
+      expect(backendCalls, 0);
+      expect(tester.takeException(), isNull);
+      await finish(tester);
+    },
+  );
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('workspace destinations fit narrow large-text layouts: $mode', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      appAppearance.value = mode;
+      await tester.runAsync(() async {
+        await repo.createDraft(
+          title: 'A writing document with a long descriptive title',
+        );
+        await repo.createExternalSource(
+          'A paper source with a long descriptive title',
+        );
+        await repo.createCollection('Research and reading');
+      });
+      await tester.pumpWidget(ReadingApp(repository: repo));
+      await until(
+        tester,
+        () => find.byType(NavigationBar).evaluate().isNotEmpty,
+      );
+      for (final destination in [
+        'Documents',
+        'Search',
+        'Collections',
+        'Library',
+      ]) {
+        await tester.tap(
+          find.widgetWithText(NavigationDestination, destination),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: destination);
+        await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$destination scrolled');
+      }
+      expect(backendCalls, 0);
+      await tester.runAsync(() async {
+        expect(
+          (await store.all('collections')).single['name'],
+          'Research and reading',
+        );
+        expect(
+          (await store.all('documents')).single['title'],
+          'A paper source with a long descriptive title',
+        );
+        expect(
+          (await store.all('notes')).single['title'],
+          'A writing document with a long descriptive title',
+        );
+      });
+      await finish(tester);
+    });
+  }
 }

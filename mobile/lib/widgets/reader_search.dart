@@ -1,3 +1,5 @@
+import '../l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
 
 import 'reader_text.dart';
@@ -73,9 +75,9 @@ class _ReaderSearchSheetState extends State<ReaderSearchSheet> {
         children: [
           Row(
             children: [
-              const Expanded(child: Text('Find in text')),
+              Expanded(child: Text(tr(context, "Find in text"))),
               IconButton(
-                tooltip: 'Close search',
+                tooltip: tr(context, "Close search"),
                 onPressed: () => Navigator.pop(context),
                 icon: const Icon(Icons.close),
               ),
@@ -83,8 +85,8 @@ class _ReaderSearchSheetState extends State<ReaderSearchSheet> {
           ),
           TextField(
             autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Search this text',
+            decoration: InputDecoration(
+              labelText: tr(context, "Search this text"),
               prefixIcon: Icon(Icons.search),
             ),
             onChanged: (value) => setState(() {
@@ -96,10 +98,16 @@ class _ReaderSearchSheetState extends State<ReaderSearchSheet> {
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(
               query.trim().isEmpty
-                  ? 'Enter a word or phrase.'
+                  ? tr(context, "Enter a word or phrase.")
                   : results.isEmpty
-                  ? 'No occurrences found.'
-                  : '${results.length} ${results.length == 1 ? 'occurrence' : 'occurrences'}',
+                  ? tr(context, "No occurrences found.")
+                  : tr(
+                      context,
+                      results.length == 1
+                          ? '{v0} occurrence'
+                          : '{v0} occurrences',
+                      [results.length],
+                    ),
             ),
           ),
           Expanded(

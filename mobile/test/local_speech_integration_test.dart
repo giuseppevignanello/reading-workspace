@@ -45,6 +45,18 @@ class _Speech implements SpeechTransport {
   }
 }
 
+// Preparation intentionally animates until a native event. Allow sheet/button
+// animations to finish without waiting for the indeterminate spinner to stop.
+Future<void> settlePlayer(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+    if (!tester.binding.hasScheduledFrame) return;
+  }
+  if (find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+    await tester.pumpAndSettle();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
@@ -74,6 +86,78 @@ void main() {
     await speech.stream.close();
     await store.db.close();
   });
+  testWidgets(
+    'preparation remains visible until playback, pause, failure or stop',
+    (tester) async {
+      final preferences = DictationLanguage(
+        read: () async => 'en-US',
+        write: (_) async {},
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            bottomNavigationBar: SpeechPlayer(
+              repo: repo,
+              document: doc,
+              passages: (doc['passages'] as List).cast<Map<String, dynamic>>(),
+              preferences: preferences,
+              transport: speech,
+              display: (p) => ReaderText(p['text']),
+              onClose: () {},
+              onFollow: (_) {},
+              onSpoken: (_) {},
+            ),
+          ),
+        ),
+      );
+      for (
+        var i = 0;
+        i < 100 && !speech.calls.any((c) => c.$1 == 'voices');
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      await settlePlayer(tester);
+      final message = find.text(
+        'Preparing the voice… Playback will start shortly.',
+      );
+      expect(message, findsNothing);
+      await tester.tap(find.byTooltip('Play'));
+      await tester.pump();
+      final token = speech.calls
+          .lastWhere((c) => c.$1 == 'listen')
+          .$2!['session'];
+      expect(message, findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      speech.stream.add({'type': 'playing', 'session': 'old', 'index': 0});
+      await tester.pump();
+      expect(message, findsOneWidget);
+      for (final type in ['playing', 'paused', 'error', 'completed']) {
+        speech.stream.add({'type': 'preparing', 'session': token, 'index': 1});
+        await tester.pump();
+        expect(message, findsOneWidget);
+        speech.stream.add({'type': type, 'session': token, 'index': 1});
+        await settlePlayer(tester);
+        expect(message, findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      }
+      speech.stream.add({'type': 'preparing', 'session': token, 'index': 1});
+      await tester.pump();
+      await tester.tap(find.byTooltip('Stop'));
+      await settlePlayer(tester);
+      expect(message, findsNothing);
+      speech.stream.add({'type': 'preparing', 'session': token, 'index': 1});
+      await settlePlayer(tester);
+      expect(message, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      preferences.dispose();
+    },
+  );
+
   testWidgets(
     'minimal player cycles and persists speed, stops and totally closes',
     (tester) async {
@@ -109,15 +193,15 @@ void main() {
         );
         await tester.pump();
       }
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       expect(find.byType(Slider), findsNothing);
       expect(find.byType(DropdownButtonFormField<String>), findsNothing);
       await tester.tap(find.byTooltip('Play'));
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       var current = 1.0;
       for (final next in [1.25, 1.5, 1.75, 2.0, .75, 1.0]) {
         await tester.tap(find.text('${current.toStringAsFixed(2)}×'));
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         expect(find.text('${next.toStringAsFixed(2)}×'), findsOneWidget);
         expect(
           speech.calls.lastWhere((c) => c.$1 == 'listen').$2!['rate'],
@@ -141,14 +225,14 @@ void main() {
         1.0,
       );
       await tester.tap(find.byTooltip('Stop'));
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       expect(speech.calls.any((c) => c.$1 == 'stop'), true);
       expect(closed, false);
       await tester.tap(find.byTooltip('Stop and close listening'));
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       expect(closed, true);
       await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       preferences.dispose();
     },
   );
@@ -194,13 +278,13 @@ void main() {
       );
       await tester.pump();
     }
-    await tester.pumpAndSettle();
+    await settlePlayer(tester);
     await tester.tap(find.byTooltip('Play'));
-    await tester.pumpAndSettle();
+    await settlePlayer(tester);
     expect(speech.calls.lastWhere((c) => c.$1 == 'listen').$2!['index'], 1);
     final player = tester.state<SpeechPlayerState>(find.byType(SpeechPlayer));
     player.openSettings();
-    await tester.pumpAndSettle();
+    await settlePlayer(tester);
     final dropdown = tester.widget<DropdownButtonFormField<String>>(
       find.byWidgetPredicate(
         (w) =>
@@ -209,22 +293,22 @@ void main() {
       ),
     );
     dropdown.onChanged!('one');
-    await tester.pumpAndSettle();
+    await settlePlayer(tester);
     await tester.tapAt(const Offset(5, 80));
-    await tester.pumpAndSettle();
+    await settlePlayer(tester);
     await tester.tap(find.byTooltip('Play'));
-    await tester.pumpAndSettle();
+    await settlePlayer(tester);
     expect(speech.calls.lastWhere((c) => c.$1 == 'listen').$2!['index'], 0);
     player.openSettings();
-    await tester.pumpAndSettle();
+    await settlePlayer(tester);
     await tester.ensureVisible(find.text('Use current reading section'));
     await tester.tap(find.text('Use current reading section'));
-    await tester.pumpAndSettle();
+    await settlePlayer(tester);
     await tester.tapAt(const Offset(5, 80));
-    await tester.pumpAndSettle();
+    await settlePlayer(tester);
     await tester.ensureVisible(find.byTooltip('Play'));
     await tester.tap(find.byTooltip('Play'));
-    await tester.pumpAndSettle();
+    await settlePlayer(tester);
     expect(speech.calls.lastWhere((c) => c.$1 == 'listen').$2!['index'], 2);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async {
@@ -274,10 +358,10 @@ void main() {
         );
         await tester.pump();
       }
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       if (detected == 'it') {
         await tester.tap(find.byTooltip('Play'));
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         final listen = speech.calls.lastWhere((c) => c.$1 == 'listen').$2!;
         expect(listen['voice'], 'samsung::it');
         expect(listen['locale'], 'it-IT');
@@ -286,13 +370,13 @@ void main() {
           'session': listen['session'],
           'reason': 'playback_synthesis',
         });
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         expect(
           find.textContaining('The engine could not read this passage'),
           findsOneWidget,
         );
         await tester.tap(find.byTooltip('Play'));
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         final retry = speech.calls.lastWhere((c) => c.$1 == 'listen').$2!;
         speech.stream.add({
           'type': 'playing',
@@ -300,15 +384,15 @@ void main() {
           'index': 0,
           'voice': 'google::it',
         });
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         tester
             .state<SpeechPlayerState>(find.byType(SpeechPlayer))
             .openSettings();
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         final field = find.byKey(const ValueKey('it:2:google::it'));
         expect(tester.state<FormFieldState<String>>(field).value, 'google::it');
         await tester.tapAt(const Offset(5, 80));
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         expect(
           find.textContaining('The engine could not read this passage'),
           findsNothing,
@@ -340,9 +424,9 @@ void main() {
           .where((c) => c.$1 == 'detectLanguage')
           .length;
       await preferences.choose('de-DE');
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       await tester.tap(find.byTooltip('Play'));
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       expect(
         speech.calls.lastWhere((c) => c.$1 == 'listen').$2!['locale'],
         'de-DE',
@@ -353,7 +437,7 @@ void main() {
       );
       expect(repo.api.backendEnabled, false);
       await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       preferences.dispose();
     });
   }
@@ -401,7 +485,7 @@ void main() {
         );
         await tester.pump();
       }
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       expect(saved, 'it-IT');
       expect(speech.calls.where((c) => c.$1 == 'detectLanguage'), isEmpty);
       expect(
@@ -411,7 +495,7 @@ void main() {
         doc['content_hash'],
       );
       await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       preferences.dispose();
     },
   );
@@ -431,7 +515,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       final rich = tester
           .widget<q.QuillEditor>(find.byType(q.QuillEditor))
           .controller;
@@ -440,9 +524,9 @@ void main() {
         q.ChangeSource.local,
       );
       await tester.tap(find.byTooltip('Dictate note'));
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       await tester.tap(find.text('Start dictation'));
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       final session = speech.calls
           .lastWhere((c) => c.$1 == 'dictate')
           .$2!['session'];
@@ -452,11 +536,11 @@ void main() {
         'text': '*literal* dictated words',
         'final': true,
       });
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       expect(text.text, '**Existing** ');
       expect(await tester.runAsync(() => store.all('notes')), isEmpty);
       await tester.tap(find.text('Insert text'));
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       expect(
         rich.document.toPlainText(),
         'Existing *literal* dictated words\n',
@@ -514,9 +598,9 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       await tester.tap(find.byTooltip('Dictate note'));
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       expect(find.text('Start dictation'), findsNothing);
       expect(speech.calls, isEmpty);
       expect(text.text, 'Unsaved text');
@@ -568,9 +652,9 @@ void main() {
         );
         await tester.pump();
       }
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       await tester.tap(find.byTooltip('Play'));
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       final call = speech.calls.lastWhere((c) => c.$1 == 'listen').$2!;
       expect(call['chunks'], ['😀 First sentence.', 'Second sentence.']);
       speech.stream.add({
@@ -578,7 +662,7 @@ void main() {
         'session': call['session'],
         'index': 1,
       });
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       final position = jsonDecode(
         (await tester.runAsync<dynamic>(
           () => store.meta('audio_position:$uuid'),
@@ -605,7 +689,7 @@ void main() {
       );
       expect(repo.api.backendEnabled, false);
       await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
     },
   );
   for (final stale in [false, true]) {
@@ -653,15 +737,15 @@ void main() {
         );
         await tester.pump();
       }
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       await tester.tap(find.byTooltip('Play'));
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
       expect(
         speech.calls.lastWhere((c) => c.$1 == 'listen').$2!['index'],
         stale ? 0 : 1,
       );
       await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
+      await settlePlayer(tester);
     });
   }
   for (final entry in {
@@ -710,16 +794,16 @@ void main() {
           );
           await tester.pump();
         }
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         tester
             .state<SpeechPlayerState>(find.byType(SpeechPlayer))
             .openSettings();
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         expect(find.text('Installed voice · ${entry.value}'), findsOneWidget);
         await tester.tapAt(const Offset(5, 80));
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         await tester.tap(find.byTooltip('Play'));
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         expect(
           speech.calls.lastWhere((c) => c.$1 == 'listen').$2!['locale'],
           entry.value,
@@ -727,15 +811,15 @@ void main() {
         tester
             .state<SpeechPlayerState>(find.byType(SpeechPlayer))
             .openSettings();
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         await tester.ensureVisible(find.text('System speech settings'));
         await tester.tap(find.text('System speech settings'));
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         expect(speech.calls.last.$1, 'speechSettings');
         await tester.tapAt(const Offset(5, 80));
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
         await tester.pumpWidget(const SizedBox());
-        await tester.pumpAndSettle();
+        await settlePlayer(tester);
       },
     );
   }

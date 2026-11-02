@@ -1,5 +1,17 @@
 # Privacy, export, deletion, and metrics
 
+## Optional local voice assets — 2026-11-02
+
+The voice manager downloads public models from GitHub only after **Download
+voice**. GitHub sees ordinary download connection metadata; no document, note,
+source/workspace identity, recording or generated audio accompanies the request.
+Inference and playback have no network fallback. Models live outside workspace
+content/backups and can be removed independently. Temporary generated WAVs are
+bounded to current/lookahead segments, removed after drained session cleanup and
+cleaned after process death on the next synthesis start. Existing originals,
+annotations, stable UUIDs and recovery snapshots are unchanged. OS backup/device
+encryption and real-device egress have not been certified. See [audio](audio.md).
+
 ## Complete local backups — 2026-10-28
 
 Settings now exposes complete local ZIP export/import and reopening previous workspaces. The obsolete synchronization status screen and account wording have been removed. Import validates before activation, restores into a separate database transaction, preserves the previous workspace and always stays local. New exports include raw saved records, original bytes, UUIDs, locators, checkpoints, recovery metadata, retained operations, theme/audio preferences and pending shares. Legacy v1 ZIP import is supported with its originally exported data. The active workspace is exported separately from other retained workspaces; credentials and unsaved text are excluded. ZIPs are readable and limited to 256 MiB. See [local backup](local-backup.md) and [decision 026](../decisions/026-local-workspace-backups.md) for the versioned format, validation and device limitations. Historical service-specific sections below describe older contracts, not mobile UI actions.

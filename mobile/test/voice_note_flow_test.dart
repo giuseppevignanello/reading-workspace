@@ -12,10 +12,12 @@ import 'package:mobile/audio/dictation_language.dart';
 import 'package:mobile/audio/native_speech.dart';
 import 'package:mobile/audio/voice_note.dart';
 import 'package:mobile/data/api.dart';
+import 'package:mobile/data/mode.dart';
 import 'package:mobile/data/repository.dart';
 import 'package:mobile/data/store.dart';
 import 'package:mobile/main.dart';
 import 'package:mobile/widgets/note_editor.dart';
+import 'package:mobile/widgets/external_source.dart';
 import 'package:mobile/widgets/workspace_note_editor.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -130,6 +132,107 @@ void main() {
     expect(rich.toPlainText(), '$plain\n');
     rich.close();
   });
+
+  Future<Map<String, dynamic>> externalNotebook(WidgetTester tester) async {
+    final source = (await tester.runAsync(
+      () => repo.createExternalSource(
+        'Paper book',
+        author: 'Writer',
+        citation: 'Edition',
+      ),
+    ))!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ExternalSourceNotebook(
+          repo: repo,
+          source: source,
+          speechTransport: speech,
+          onAddToDocument: (_) async {},
+        ),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.text('Speak note'));
+    await tester.pumpAndSettle();
+    return source;
+  }
+
+  testWidgets(
+    'external notebook captures immediately and saves reviewed text with external provenance',
+    (tester) async {
+      final source = await externalNotebook(tester);
+      expect(speech.locale, 'it-IT');
+      expect(speech.calls.where((c) => c == 'dictate'), hasLength(1));
+      expect(find.byType(AlertDialog), findsNothing);
+      speech.finalText('*An idea*');
+      await tester.pumpAndSettle();
+      expect(await tester.runAsync(() => store.all('notes')), isEmpty);
+      await tester.enterText(find.byType(TextField), '*A corrected idea* 😀');
+      await tester.tap(find.text('Accept'));
+      await settle(tester);
+      final note = (await tester.runAsync(() => store.all('notes')))!.single;
+      expect(note['body'], voiceNoteBody('*A corrected idea* 😀'));
+      expect(note['document_id'], source['id']);
+      expect(note['metadata_json']['note_key'], isNotEmpty);
+      final ref = note['metadata_json']['source_reference'];
+      expect(ref['kind'], 'external');
+      expect(
+        ref['source_uuid'],
+        await tester.runAsync(() => store.identity('documents', source['id'])),
+      );
+      expect(ref['author'], 'Writer');
+      expect(ref['citation'], 'Edition');
+      expect(ref['locator_json'], isNull);
+      expect(ref['quoted_text'], isNull);
+      expect(find.byType(DictationDialog), findsNothing);
+      expect(find.text('Speak note'), findsOneWidget);
+      expect(find.textContaining('A corrected idea'), findsOneWidget);
+      await finish(tester);
+    },
+  );
+
+  testWidgets(
+    'external dictation discard and failed-save retry preserve the transcript without duplicates',
+    (tester) async {
+      await externalNotebook(tester);
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(await tester.runAsync(() => store.all('notes')), isEmpty);
+      await tester.tap(find.text('Speak note'));
+      await tester.pumpAndSettle();
+      speech.finalText('Discard this review');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(await tester.runAsync(() => store.all('notes')), isEmpty);
+      await tester.tap(find.text('Speak note'));
+      await tester.pumpAndSettle();
+      speech.finalText('Keep this idea');
+      await tester.pumpAndSettle();
+      // A temporary editing guard must retain the review for retry.
+      final originalMode = repo.mode;
+      final originalEntitlement = repo.entitlement;
+      repo.entitlement = CloudEntitlement(
+        verifiedActive: true,
+        endsAt: DateTime.now().toUtc().add(const Duration(days: 1)),
+      );
+      repo.mode = WorkspaceMode.migrating;
+      await tester.tap(find.text('Accept'));
+      await settle(tester);
+      expect(find.byType(DictationDialog), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Keep this idea',
+      );
+      expect(await tester.runAsync(() => store.all('notes')), isEmpty);
+      repo.mode = originalMode;
+      repo.entitlement = originalEntitlement;
+      await tester.tap(find.text('Accept'));
+      await settle(tester);
+      expect((await tester.runAsync(() => store.all('notes')))!, hasLength(1));
+      await finish(tester);
+    },
+  );
   testWidgets(
     'reader starts capture immediately and reviews editable text before accepting',
     (tester) async {

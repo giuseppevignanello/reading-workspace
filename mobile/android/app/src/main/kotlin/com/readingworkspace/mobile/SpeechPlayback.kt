@@ -11,6 +11,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import java.util.Locale
+import java.io.File
 
 /** Owns direct OS playback, including sentence progression while Flutter is idle. */
 object SpeechPlayback {
@@ -26,6 +27,11 @@ object SpeechPlayback {
     var emit: ((Map<String, Any?>) -> Unit)? = null
     private var session: String? = null
     private var chunks = emptyList<String>()
+    private var fileMode = false
+    private var fileCount = 0
+    private val audioFiles = mutableMapOf<Int, String>()
+    private var player: MediaPlayer? = null
+    private var waitingForFile: Runnable? = null
     private var index = 0
     private var generation = 0
     private var attempts: SpeechVoiceFallback? = null
@@ -156,6 +162,78 @@ object SpeechPlayback {
         val minutes = (args["sleepMinutes"] as? Number)?.toLong() ?: 0
         if (minutes > 0) { timer = Runnable { stop() }; main.postDelayed(timer!!, minutes.coerceAtMost(60) * 60_000) }
     }
+    /** WAVs are generated on the local inference worker, never downloaded audio. */
+    fun listenFiles(args: Map<*, *>) {
+        stop()
+        fileCount = (args["count"] as Number).toInt()
+        require(fileCount > 0)
+        index = (args["index"] as Number).toInt().coerceIn(0, fileCount - 1)
+        session = args["session"] as String
+        activeVoice = args["voice"] as String
+        require(activeVoice!!.startsWith("local-piper:"))
+        speechRate = (args["rate"] as Number).toFloat().coerceIn(.75f, 2f)
+        fileMode = true; paused = false
+        val intent = Intent(context, SpeechPlaybackService::class.java)
+        if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+        val minutes = (args["sleepMinutes"] as? Number)?.toLong() ?: 0
+        if (minutes > 0) { timer = Runnable { stop() }; main.postDelayed(timer!!, minutes.coerceAtMost(60) * 60_000) }
+    }
+    private fun validatedAudioPath(path: String): String {
+        val file = File(path).canonicalFile
+        require(file.path.startsWith(context.cacheDir.canonicalPath + "/reading-voice-") &&
+            file.extension == "wav" && file.isFile && file.length() in 45..8_000_000)
+        return file.path
+    }
+    fun audioFile(args: Map<*, *>) {
+        if (!fileMode || args["session"] != session) return
+        val position = (args["index"] as Number).toInt()
+        if (position !in index..minOf(index + 2, fileCount - 1)) return
+        audioFiles[position] = validatedAudioPath(args["path"] as String)
+        if (position == index && player == null && !paused) speak()
+    }
+    private fun clearPlayer() {
+        waitingForFile?.let { main.removeCallbacks(it) }; waitingForFile = null
+        player?.let { it.setOnCompletionListener(null); it.setOnErrorListener(null); it.release() }
+        player = null
+    }
+    private fun playFile() {
+        clearPlayer()
+        audioFiles.keys.toList().filter { it < index || it > index + 2 }.forEach { audioFiles.remove(it) }
+        val path = audioFiles[index]
+        if (path == null || !File(path).isFile) {
+            audioFiles.remove(index)
+            event("audioRequest")
+            val expected = utteranceId()
+            waitingForFile = Runnable {
+                if (session != null && !paused && utteranceId() == expected && player == null)
+                    fail("playback_synthesis", "local_audio_timeout")
+            }
+            main.postDelayed(waitingForFile!!, 30_000)
+            return
+        }
+        val expected = utteranceId()
+        try {
+            val media = MediaPlayer(); player = media
+            media.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            media.setDataSource(path)
+            media.setOnPreparedListener {
+                if (player !== it || paused || utteranceId() != expected) return@setOnPreparedListener
+                it.start(); utteranceStarted = true; event("playing")
+            }
+            media.setOnCompletionListener {
+                if (player !== it || paused || utteranceId() != expected) return@setOnCompletionListener
+                clearPlayer()
+                if (index + 1 < fileCount) { index++; speak() }
+                else { event("completed"); stopInternal() }
+            }
+            media.setOnErrorListener { _, _, _ ->
+                if (utteranceId() == expected) fail("playback_output", "local_audio")
+                true
+            }
+            media.prepareAsync()
+        } catch (_: Exception) { fail("playback_output", "local_audio") }
+    }
     private fun queue(tts: TextToSpeech) = object : SpeechQueue.Port<Voice> {
         override fun stop() { tts.stop() }
         override fun selectVoice(voice: Voice): Int = tts.setVoice(voice)
@@ -238,6 +316,7 @@ object SpeechPlayback {
                 .apply { setReferenceCounted(false) }
         }
         playbackWakeLock?.acquire(10 * 60_000L)
+        if (fileMode) { playFile(); return }
         val accepted = try { engine?.let { SpeechQueue.enqueue(queue(it), chunks[index], utteranceId()) } == TextToSpeech.SUCCESS }
             catch (_: Exception) { false }
         if (!accepted) playbackError(utteranceId(), null)
@@ -245,7 +324,7 @@ object SpeechPlayback {
     fun pause(expected: String? = null) {
         if (expected != null && expected != session) return
         if (session == null || paused) return
-        paused = true; generation++; engine?.stop(); releaseWakeLock(); abandonFocus(); event("paused")
+        paused = true; generation++; engine?.stop(); clearPlayer(); releaseWakeLock(); abandonFocus(); event("paused")
     }
     fun resume(expected: String? = null) {
         if (expected != null && expected != session) return
@@ -256,12 +335,14 @@ object SpeechPlayback {
         paused = false // Service takes focus only after entering the foreground.
     }
     fun serviceSession(): String? = session
+    fun stopGenerated() { if (fileMode) stop() }
     fun serviceDestroyed(expected: String?) {
         if (expected != null && expected == session) pause()
     }
     fun beginPlayback() {
         if (session == null) return
         if (!takeFocus()) { fail("playback_audio_focus", "audio_focus"); return }
+        if (fileMode) { paused = false; speak(); return }
         // Pause can have cancelled a pending loadVoice before the first audio.
         // Reload after stopping, then append; never flush this fresh load.
         val selected = activeVoice
@@ -270,7 +351,12 @@ object SpeechPlayback {
     }
     fun skip(delta: Int) {
         if (session == null) return
-        index = (index + delta).coerceIn(chunks.indices)
+        index = (index + delta).coerceIn(0, (if (fileMode) fileCount else chunks.size) - 1)
+        if (fileMode) {
+            generation++; clearPlayer()
+            if (paused) event("paused") else speak()
+            return
+        }
         if (paused) event("paused") else {
             // Invalidate old callbacks, stop old audio, then reload the selected
             // voice before appending. A skip can arrive while loadVoice is pending.
@@ -286,10 +372,11 @@ object SpeechPlayback {
         stopInternal()
     }
     private fun stopInternal() {
-        generation++; engine?.stop(); releaseWakeLock(); abandonFocus()
+        generation++; engine?.stop(); clearPlayer(); releaseWakeLock(); abandonFocus()
         timer?.let { main.removeCallbacks(it) }; timer = null
         session = null; chunks = emptyList(); paused = false
         attempts = null; activeVoice = null
+        fileMode = false; fileCount = 0; audioFiles.clear()
         context.stopService(Intent(context, SpeechPlaybackService::class.java))
     }
     private fun releaseWakeLock() {
@@ -311,7 +398,7 @@ object SpeechPlayback {
     }
     private fun event(type: String, extra: Map<String, Any?> = emptyMap()) {
         emit?.invoke(mapOf("type" to type, "session" to session, "index" to index, "voice" to activeVoice) + extra)
-        SpeechPlaybackService.current?.update(type == "playing")
+        SpeechPlaybackService.current?.update(type == "playing" || type == "audioRequest")
     }
 }
 

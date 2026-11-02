@@ -7,14 +7,18 @@ export type Passage = {
 };
 export type Document = {
   open_passage_id?: string;
+  /** Ephemeral navigation state; never submitted to the API. */
+  open_search_query?: string;
+  open_search_locator?: SourceReference["locator_json"];
   id: number;
   title: string;
   type: string;
   original_url?: string;
   has_file?: boolean;
+  metadata_json?: { citation?: string; source_uuid?: string };
   publisher?: string;
   author?: string;
-  extraction_status: string;
+  extraction_status?: string;
   extraction_error_code?: string;
   reading_status: string;
   archived: boolean;
@@ -27,6 +31,11 @@ export type Document = {
 };
 export type Group = { id: number; name: string; description?: string };
 export type SourceReference = {
+  kind?: "external";
+  source_uuid?: string;
+  author?: string;
+  citation?: string;
+  location?: string;
   note_key?: string;
   legacy_embedded?: boolean;
   historical_only?: boolean;
