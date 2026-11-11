@@ -737,12 +737,20 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                   ][tab],
                   actions: tab == 1
                       ? FilledButton(
-                          onPressed: () => act(() async {
-                            await repo!.createDraft(
-                              title: tr(context, 'Untitled document'),
-                            );
-                            await refresh();
-                          }),
+                          onPressed: busy
+                              ? null
+                              : () async {
+                                  Map<String, dynamic>? document;
+                                  await act(() async {
+                                    final created = await repo!.createDraft(
+                                      title: tr(context, 'Untitled document'),
+                                    );
+                                    await refresh();
+                                    document = created;
+                                  });
+                                  if (!mounted || document == null) return;
+                                  await noteEditor(document!);
+                                },
                           child: Text(tr(context, "Create empty document")),
                         )
                       : null,
@@ -1364,6 +1372,8 @@ class _SourceReaderState extends State<SourceReader>
   String? listeningPassage;
   int? listeningOffset;
   SpeechChunk? spokenChunk;
+  final spokenPassageKey = GlobalKey();
+  int audioFollowGeneration = 0;
   String readerMode = 'scroll';
   bool get pageMode => readerMode == 'pages';
   bool get speedMode => readerMode == 'speed';
@@ -2330,6 +2340,7 @@ class _SourceReaderState extends State<SourceReader>
       );
     }
     final selectable = SelectableText(
+      textAlign: readerAppearance.alignment.textAlign,
       display.text.substring(start, end),
       onSelectionChanged: (selection, cause) {
         if (guidedMode && cause != null) pauseVisualReading();
@@ -2452,17 +2463,52 @@ class _SourceReaderState extends State<SourceReader>
         : (match.start - start).clamp(0, end - start);
     final to = match == null ? 0 : (match.end - start).clamp(0, end - start);
     final selected = match?.passageId == id && to > from;
-    return Semantics(
-      key: selected && !pageMode ? searchTargetKey : null,
-      header: isHeading,
-      child: ReaderAnnotations(
-        selectable: selectable,
-        links: readerLinks(p, display, start, end),
-        annotations: annotations,
-        searchRange: selected ? (start: from, end: to) : null,
-        focusRange: focusRange,
-        onOpenNote: editSourceNote,
+    return KeyedSubtree(
+      key: spoken?.passageId == id && !pageMode ? spokenPassageKey : null,
+      child: Semantics(
+        key: selected && !pageMode ? searchTargetKey : null,
+        header: isHeading,
+        child: ReaderAnnotations(
+          selectable: selectable,
+          links: readerLinks(p, display, start, end),
+          annotations: annotations,
+          searchRange: selected ? (start: from, end: to) : null,
+          focusRange: focusRange,
+          onOpenNote: editSourceNote,
+        ),
       ),
+    );
+  }
+
+  Future<void> followSpeech(SpeechChunk chunk) async {
+    final generation = ++audioFollowGeneration;
+    final index = passageIndices[chunk.passageId];
+    if (index == null) return;
+    final display = passageDisplay(passages[index]);
+    final source = chunk.source;
+    final range = display.displayRange(source.start, source.end);
+    if (range == null || display.text.isEmpty) return;
+    if (pageMode || speedMode || guidedMode) {
+      jump(chunk.passageId, fraction: range.start / display.text.length);
+      return;
+    }
+    // Materialize distant passages, then use measured lines inside the passage.
+    // A passage may be much taller than the entire viewport.
+    if (!itemPositions.itemPositions.value.any(
+      (position) => position.index == index + 1,
+    )) {
+      jump(chunk.passageId);
+    }
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted ||
+        generation != audioFollowGeneration ||
+        spokenChunk != chunk) {
+      return;
+    }
+    await revealTextRange(
+      ReaderOccurrence(chunk.passageId, range.start, range.end, ''),
+      spokenPassageKey,
+      following: true,
     );
   }
 
@@ -2492,12 +2538,23 @@ class _SourceReaderState extends State<SourceReader>
     if (pageMode || speedMode || guidedMode) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
-    final targetContext = searchTargetKey.currentContext;
+    await revealTextRange(result, searchTargetKey);
+  }
+
+  Future<void> revealTextRange(
+    ReaderOccurrence result,
+    GlobalKey targetKey, {
+    bool following = false,
+  }) async {
+    final p = passages[passageIndices[result.passageId]!];
+    final display = passageDisplay(p);
+    final targetContext = targetKey.currentContext;
     if (targetContext == null || !targetContext.mounted) return;
     final box = targetContext.findRenderObject();
     final viewport = viewportKey.currentContext?.findRenderObject();
     if (box is! RenderBox || viewport is! RenderBox) return;
     final painter = TextPainter(
+      textAlign: readerAppearance.alignment.textAlign,
       text: TextSpan(
         text: display.text,
         style: DefaultTextStyle.of(targetContext).style
@@ -2510,14 +2567,20 @@ class _SourceReaderState extends State<SourceReader>
       TextSelection(baseOffset: result.start, extentOffset: result.end),
     );
     final top = boxes.isEmpty ? 0.0 : boxes.first.top;
-    final offset =
+    final lineTop =
         box.localToGlobal(Offset(0, top)).dy -
-        viewport.localToGlobal(Offset.zero).dy -
-        24;
+        viewport.localToGlobal(Offset.zero).dy;
+    // Keep the spoken line in a comfortable reading band without moving for
+    // every sentence already visible. Search still aligns its exact match.
+    if (following && lineTop >= 24 && lineTop < viewport.size.height * .65) {
+      painter.dispose();
+      return;
+    }
+    final offset = lineTop - (following ? viewport.size.height * .25 : 24);
     painter.dispose();
     await scrollOffset.animateScroll(
       offset: offset,
-      duration: const Duration(milliseconds: 1),
+      duration: Duration(milliseconds: following ? 220 : 1),
     );
   }
 
@@ -2594,48 +2657,49 @@ class _SourceReaderState extends State<SourceReader>
                     leading: Icon(Icons.chrome_reader_mode_outlined),
                     title: Text(tr(context, "Reading mode")),
                   ),
-                  SwitchListTile(
-                    title: Text(tr(context, "Vertical scrolling")),
-                    secondary: const Icon(Icons.swap_vert),
-                    value: readerMode == 'scroll',
-                    onChanged: (v) async {
-                      if (!v) return;
+                  RadioGroup<String>(
+                    groupValue: readerMode,
+                    onChanged: (mode) async {
+                      if (mode == null) return;
                       Navigator.pop(context);
-                      await changeReadingMode('scroll');
+                      if (mode != readerMode) await changeReadingMode(mode);
                     },
-                  ),
-                  SwitchListTile(
-                    title: Text(tr(context, "Page turning")),
-                    secondary: const Icon(Icons.auto_stories_outlined),
-                    value: pageMode,
-                    onChanged: (v) async {
-                      Navigator.pop(context);
-                      await changeReadingMode(v ? 'pages' : 'scroll');
-                    },
-                  ),
-                  SwitchListTile(
-                    title: Text(tr(context, "Speed reading")),
-                    secondary: const Icon(Icons.speed),
-                    subtitle: Text(
-                      tr(context, "One word at a time · adjustable speed"),
+                    child: Column(
+                      children: [
+                        RadioListTile<String>(
+                          title: Text(tr(context, "Vertical scrolling")),
+                          secondary: const Icon(Icons.swap_vert),
+                          value: 'scroll',
+                        ),
+                        RadioListTile<String>(
+                          title: Text(tr(context, "Page turning")),
+                          secondary: const Icon(Icons.auto_stories_outlined),
+                          value: 'pages',
+                        ),
+                        RadioListTile<String>(
+                          title: Text(tr(context, "Speed reading")),
+                          secondary: const Icon(Icons.speed),
+                          subtitle: Text(
+                            tr(
+                              context,
+                              "One word at a time · adjustable speed",
+                            ),
+                          ),
+                          value: 'speed',
+                        ),
+                        RadioListTile<String>(
+                          title: Text(tr(context, "Guided reading")),
+                          secondary: const Icon(Icons.highlight_alt),
+                          subtitle: Text(
+                            tr(
+                              context,
+                              "Follow highlighted sentences or lines",
+                            ),
+                          ),
+                          value: 'guided',
+                        ),
+                      ],
                     ),
-                    value: speedMode,
-                    onChanged: (v) async {
-                      Navigator.pop(context);
-                      await changeReadingMode(v ? 'speed' : 'scroll');
-                    },
-                  ),
-                  SwitchListTile(
-                    title: Text(tr(context, "Guided reading")),
-                    secondary: const Icon(Icons.highlight_alt),
-                    subtitle: Text(
-                      tr(context, "Follow highlighted sentences or lines"),
-                    ),
-                    value: guidedMode,
-                    onChanged: (v) async {
-                      Navigator.pop(context);
-                      await changeReadingMode(v ? 'guided' : 'scroll');
-                    },
                   ),
                   ReaderAppearancePanel(
                     store: widget.repo.store,
@@ -2845,51 +2909,58 @@ class _SourceReaderState extends State<SourceReader>
             });
           }
         },
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (noteActionsExpanded) ...[
-              FloatingActionButton.extended(
-                heroTag: 'reader-text-note',
-                icon: const Icon(Icons.edit_note),
-                label: Text(SpeechCopy().text('text_note')),
-                onPressed: capturingVoiceNote ? null : openNotes,
-              ),
-              const SizedBox(height: 12),
-              FloatingActionButton.extended(
-                heroTag: 'reader-speak-note',
-                icon: const Icon(Icons.mic_none),
-                label: Text(SpeechCopy().text('speak_note')),
-                onPressed: capturingVoiceNote ? null : speakNote,
-              ),
-              const SizedBox(height: 12),
-            ],
-            ValueListenableBuilder<String?>(
-              valueListenable: currentPassage,
-              builder: (context, value, child) => FloatingActionButton(
-                heroTag: 'reader-note-actions',
-                tooltip: noteActionsExpanded
-                    ? SpeechCopy().text('close_note_actions')
-                    : positionNotes.isEmpty
-                    ? tr(context, "Add note here")
-                    : tr(context, "Notes here ({v0}) or add note", [
-                        positionNotes.length,
-                      ]),
-                onPressed: passages.isEmpty || capturingVoiceNote
-                    ? null
-                    : () {
-                        pauseVisualReading();
-                        setState(() {
-                          noteActionsExpanded = !noteActionsExpanded;
-                        });
-                      },
-                child: Icon(
-                  noteActionsExpanded ? Icons.close : Icons.edit_note,
+        child: TapRegion(
+          onTapOutside: (_) {
+            if (noteActionsExpanded) {
+              setState(() => noteActionsExpanded = false);
+            }
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (noteActionsExpanded) ...[
+                FloatingActionButton.extended(
+                  heroTag: 'reader-text-note',
+                  icon: const Icon(Icons.edit_note),
+                  label: Text(SpeechCopy().text('text_note')),
+                  onPressed: capturingVoiceNote ? null : openNotes,
+                ),
+                const SizedBox(height: 12),
+                FloatingActionButton.extended(
+                  heroTag: 'reader-speak-note',
+                  icon: const Icon(Icons.mic_none),
+                  label: Text(SpeechCopy().text('speak_note')),
+                  onPressed: capturingVoiceNote ? null : speakNote,
+                ),
+                const SizedBox(height: 12),
+              ],
+              ValueListenableBuilder<String?>(
+                valueListenable: currentPassage,
+                builder: (context, value, child) => FloatingActionButton(
+                  heroTag: 'reader-note-actions',
+                  tooltip: noteActionsExpanded
+                      ? SpeechCopy().text('close_note_actions')
+                      : positionNotes.isEmpty
+                      ? tr(context, "Add note here")
+                      : tr(context, "Notes here ({v0}) or add note", [
+                          positionNotes.length,
+                        ]),
+                  onPressed: passages.isEmpty || capturingVoiceNote
+                      ? null
+                      : () {
+                          pauseVisualReading();
+                          setState(() {
+                            noteActionsExpanded = !noteActionsExpanded;
+                          });
+                        },
+                  child: Icon(
+                    noteActionsExpanded ? Icons.close : Icons.edit_note,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       bottomSheet: voiceCapture,
@@ -2908,9 +2979,7 @@ class _SourceReaderState extends State<SourceReader>
                 listening = false;
                 spokenChunk = null;
               }),
-              onFollow: (id) {
-                if (activePassage != id) jump(id);
-              },
+              onFollow: (chunk) => unawaited(followSpeech(chunk)),
               onSpoken: (chunk) {
                 if (mounted && spokenChunk != chunk) {
                   setState(() {
@@ -3013,6 +3082,7 @@ class _SourceReaderState extends State<SourceReader>
                   Text(error!, style: const TextStyle(color: Colors.red)),
                 Expanded(
                   child: GuidedReader(
+                    textAlign: readerAppearance.alignment.textAlign,
                     key: guidedKey,
                     passages: passages,
                     display: passageDisplay,
@@ -3163,6 +3233,7 @@ class _SourceReaderState extends State<SourceReader>
                   Text(error!, style: const TextStyle(color: Colors.red)),
                 Expanded(
                   child: PagedReader(
+                    textAlign: readerAppearance.alignment.textAlign,
                     textRightInset: ReaderAnnotations.gutter,
                     key: pagedKey,
                     passages: passages,

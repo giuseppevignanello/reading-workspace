@@ -1,5 +1,14 @@
 # Reading Workspace Mobile
 
+Audio waits now appear in a contrasting bordered panel above the player controls,
+with animated progress for offline voice discovery and playback preparation. The
+panel reserves space below the text so reading stays available. See
+[audio wait behavior and validation limits](docs/features/audio.md#prominent-nonmodal-audio-waits--2026-11-10).
+
+Listening now follows the spoken sentence automatically, including within long
+paragraphs and across reader pages. Disable **Follow passage** in Audio settings
+to browse freely. See [audio follow behavior and limits](docs/features/audio.md#automatic-audio-follow--2026-11-03).
+
 Android browser sharing accepts formatted text and ClipData links, preserving
 the article URL when a preview image accompanies it. Unsupported shared content
 shows a message. See [capture behavior and device-verification limits](docs/features/capture.md#android-browser-share-reception--2026-11-02).
@@ -13,6 +22,10 @@ Launcher artwork, regeneration and safe update guidance: [app icon](docs/feature
 PDF listening joins physical line wraps and split words without changing the
 visible document or annotations, including previously imported PDFs. See
 [PDF audio behavior and limits](docs/features/audio.md#pdf-speech-line-reflow--2026-11-02).
+
+Piper preparation allows a longer bounded cold start, and synthesis failures now
+retain an error/retry explanation instead of silently returning to Play. See
+[audio startup behavior and limits](docs/features/audio.md#piper-startup-and-visible-failures--2026-11-03).
 
 While a reading voice prepares audio, the reader shows a spinner and a localized
 preparation message until playback starts. See [audio behavior](docs/features/audio.md).
@@ -43,13 +56,17 @@ The app reads and annotates local PDF/EPUB/MOBI/TXT sources, captures articles d
 
 The interface supports English, Italian, Catalan and Spanish. It follows the phone’s preferred languages by default; Settings → App language offers a persistent local override and a return to the phone default. Home note cards show note content instead of “Untitled note”. See [interface language](docs/features/interface-language.md).
 
-Reader appearance is saved locally across books: three fonts, eight text sizes and six background choices, with a preview and shared controls in Settings and Reader settings. Original PDF pages keep their own appearance. See [reader settings](docs/features/reading.md).
+Reader appearance is saved locally across books: four text alignments (left, center, right and justified), three fonts, eight text sizes and six background choices, with a preview and shared controls in Settings and Reader settings. Original PDF pages keep their own appearance. See [reader settings](docs/features/reading.md).
 
 Startup reopens the previous local SQLite workspace, including existing installations' retained data. Settings contains local reading preferences, **Export all local data**, **Import local backup**, and **Open a previous local workspace**. No account, upgrade or synchronization screen is exposed.
 
 Backups include the active workspace's saved records, originals, annotations, stable identities, positions, recovery data, theme/audio preferences and pending shared links. Import opens a separate local workspace and preserves the previous one. Older v1 ZIP exports are supported with the data they originally contained. ZIPs are readable, limited to 256 MiB, and contain saved state only. See [local backup](docs/features/local-backup.md) for the format, checks and limitations. Previously retained workspaces can be exported separately.
 
 Android requires the platform SDK matching `android/app/build.gradle.kts`. iOS requires Xcode, signing and the app group for Runner/ShareExtension. `configure-ios-share.rb` resolves its own project directory. Native signing, real-device speech/share behavior and store acceptance must be checked separately.
+
+For missing Android command-line tools, SDK licenses, Xcode or CocoaPods, see
+[Mac development setup](docs/macos-setup.md). Package-update notices from
+`flutter pub get` are informational; they do not mean dependency resolution failed.
 
 [Standalone architecture](docs/standalone.md), [local reading](docs/features/local-first.md), [reader](docs/features/reading.md), [notes](docs/features/annotations.md), [audio](docs/features/audio.md).
 

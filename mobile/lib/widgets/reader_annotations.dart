@@ -146,6 +146,7 @@ class _ReaderAnnotationsState extends State<ReaderAnnotations> {
           ? widget.selectable
           : SelectableText.rich(
               span,
+              textAlign: widget.selectable.textAlign,
               style: widget.selectable.style,
               onSelectionChanged: widget.selectable.onSelectionChanged,
               contextMenuBuilder: widget.selectable.contextMenuBuilder,
@@ -156,6 +157,7 @@ class _ReaderAnnotationsState extends State<ReaderAnnotations> {
       if (noted.isNotEmpty) {
         final painter =
             TextPainter(
+              textAlign: widget.selectable.textAlign ?? TextAlign.start,
               text: TextSpan(
                 text: text,
                 style: DefaultTextStyle.of(context).style
@@ -188,7 +190,7 @@ class _ReaderAnnotationsState extends State<ReaderAnnotations> {
         children: [
           Padding(
             padding: const EdgeInsets.only(right: ReaderAnnotations.gutter),
-            child: content,
+            child: SizedBox(width: double.infinity, child: content),
           ),
           for (final group in groups)
             Positioned(

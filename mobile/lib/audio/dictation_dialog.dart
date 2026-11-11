@@ -177,8 +177,8 @@ class _DictationDialogState extends State<DictationDialog>
       if (!mounted || session != token) return;
       permissionPending = false;
       if (started is! Map || started['awaitsReady'] != true) {
-        // iOS acknowledges only after AVAudioEngine starts; legacy adapters
-        // retain the same synchronous readiness contract.
+        // Legacy adapters retain synchronous readiness semantics. Current
+        // Android/iOS adapters wait for their session-tagged capture event.
         if (preparing) microphoneReady();
       } else if (preparing) {
         deadline = Timer(const Duration(seconds: 45), () async {
@@ -221,6 +221,9 @@ class _DictationDialogState extends State<DictationDialog>
       recording = true;
       busy = false;
     });
+    // A tactile cue makes actual readiness noticeable without playing a sound
+    // into the microphone. Unsupported feedback must never interrupt capture.
+    unawaited(HapticFeedback.lightImpact().catchError((Object _) {}));
     // Bounded capture even if an OEM never delivers its final callback.
     deadline = Timer(const Duration(minutes: 2), finish);
   }

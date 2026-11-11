@@ -208,7 +208,8 @@ object SpeechPlayback {
                 if (session != null && !paused && utteranceId() == expected && player == null)
                     fail("playback_synthesis", "local_audio_timeout")
             }
-            main.postDelayed(waitingForFile!!, 30_000)
+            // Match the bounded Dart local-voice preparation window, including cold model load.
+            main.postDelayed(waitingForFile!!, 120_000)
             return
         }
         val expected = utteranceId()

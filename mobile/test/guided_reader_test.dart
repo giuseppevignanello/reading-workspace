@@ -363,7 +363,7 @@ void main() {
       await open();
       await tester.tap(find.byTooltip('Reading settings'));
       await tester.pumpAndSettle();
-      final tile = find.widgetWithText(SwitchListTile, 'Guided reading');
+      final tile = find.widgetWithText(RadioListTile<String>, 'Guided reading');
       await tester.ensureVisible(tile);
       await tester.tap(tile);
       await tester.pumpAndSettle();

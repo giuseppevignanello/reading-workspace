@@ -84,6 +84,42 @@ void main() {
     );
   }
 
+  testWidgets('creating a document opens its editor and retains local edits', (
+    tester,
+  ) async {
+    await tester.pumpWidget(ReadingApp(repository: repo));
+    await until(tester, () => find.byType(NavigationBar).evaluate().isNotEmpty);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Documents'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create empty document'));
+    await until(
+      tester,
+      () => find
+          .widgetWithText(TextField, 'Document title')
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Document title'),
+      'New local draft',
+    );
+    await tester.tap(find.text('Save'));
+    await until(
+      tester,
+      () => find
+          .widgetWithText(ListTile, 'New local draft')
+          .evaluate()
+          .isNotEmpty,
+    );
+    expect(find.text('New local draft'), findsOneWidget);
+    final notes = await tester.runAsync(() => store.all('notes'));
+    expect(notes, hasLength(1));
+    expect(notes!.single['title'], 'New local draft');
+    expect(notes.single['metadata_json']['kind'], 'draft');
+    expect(backendCalls, 0);
+    await finish(tester);
+  });
+
   testWidgets('general search opens and marks the matching phrase locally', (
     tester,
   ) async {
@@ -270,7 +306,7 @@ void main() {
         find.widgetWithText(NavigationDestination, 'Collections'),
       );
       await tester.pumpAndSettle();
-      expect(find.text('All saved sources'), findsNothing);
+      expect(find.text('All saved texts'), findsNothing);
       await tester.tap(find.text('New'));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -291,7 +327,7 @@ void main() {
       });
       await tester.tap(find.widgetWithText(NavigationDestination, 'Library'));
       await tester.pumpAndSettle();
-      expect(find.text('All saved sources'), findsOneWidget);
+      expect(find.text('All saved texts'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Research'),
         180,

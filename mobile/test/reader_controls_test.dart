@@ -33,6 +33,14 @@ class _Speech implements SpeechTransport {
       method == 'voices' || method == 'dictationLanguages' ? [] : null;
 }
 
+// Voice discovery may keep animating when no native inventory is supplied.
+Future<void> settleAudioControls(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+    if (!tester.binding.hasScheduledFrame) return;
+  }
+}
+
 void main() {
   testWidgets(
     'narrow reader has back and three nonoverlapping toolbar actions',
@@ -93,7 +101,7 @@ void main() {
       expect(find.text('Audio settings'), findsOneWidget);
       await tester.ensureVisible(find.text('Audio settings'));
       await tester.tap(find.text('Audio settings'));
-      await tester.pumpAndSettle();
+      await settleAudioControls(tester);
       expect(find.byType(SpeechPlayer), findsOneWidget);
       expect(find.text('Audio settings'), findsOneWidget);
       expect(tester.takeException(), isNull, reason: 'audio settings');
@@ -183,7 +191,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.headphones_outlined));
-      await tester.pumpAndSettle();
+      await settleAudioControls(tester);
       expect(
         tester.widget<SpeechPlayer>(find.byType(SpeechPlayer)).startPassage,
         'two',

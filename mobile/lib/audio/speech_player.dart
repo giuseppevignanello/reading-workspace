@@ -27,7 +27,7 @@ class SpeechPlayer extends StatefulWidget {
   final int? startOffset;
   final String? Function()? currentPassage;
   final VoidCallback onClose;
-  final void Function(String) onFollow;
+  final void Function(SpeechChunk) onFollow;
   final void Function(SpeechChunk?) onSpoken;
   const SpeechPlayer({
     super.key,
@@ -60,7 +60,7 @@ class SpeechPlayerState extends State<SpeechPlayer>
   SpeechVoice? voice;
   double rate = 1;
   int sleep = 0, probe = 0;
-  bool loading = true, follow = false;
+  bool loading = true, follow = true;
   bool speechSettingsOpen = false;
   final preferredVoices = <String, String>{};
   Future<void> preferenceWrites = Future.value();
@@ -212,7 +212,7 @@ class SpeechPlayerState extends State<SpeechPlayer>
           : null,
     );
     if (follow && a.state == ListeningState.playing && a.chunks.isNotEmpty) {
-      widget.onFollow(a.chunks[a.index].passageId);
+      widget.onFollow(a.chunks[a.index]);
     }
   }
 
@@ -489,9 +489,10 @@ class SpeechPlayerState extends State<SpeechPlayer>
         dense: true,
         title: Text(copy.text('follow')),
         value: follow,
-        onChanged: (v) => update(() {
-          follow = v;
-        }),
+        onChanged: (v) {
+          update(() => follow = v);
+          if (v) changed();
+        },
       ),
       if (a != null && a.chunks.isNotEmpty)
         Text(
@@ -503,6 +504,47 @@ class SpeechPlayerState extends State<SpeechPlayer>
     ];
   }
 
+  Widget waitingStatus(BuildContext context, String message) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: const ValueKey('audio-waiting-status'),
+        width: double.infinity,
+        margin: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: colors.primaryContainer,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colors.primary),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 3,
+                color: colors.onPrimaryContainer,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                message,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onPrimaryContainer,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     Localizations.localeOf(context);
@@ -512,105 +554,105 @@ class SpeechPlayerState extends State<SpeechPlayer>
     final playing =
         a?.state == ListeningState.playing ||
         a?.state == ListeningState.preparing;
+    final colors = Theme.of(context).colorScheme;
     return Material(
-      elevation: 4,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  IconButton(
-                    tooltip: copy.text('previous'),
-                    icon: const Icon(Icons.skip_previous),
-                    onPressed: !playable
-                        ? null
-                        : () =>
-                              play((a.index - 1).clamp(0, a.chunks.length - 1)),
+      elevation: 8,
+      color: colors.surfaceContainerHigh,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: colors.outlineVariant)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (loading || a?.state == ListeningState.preparing)
+                  waitingStatus(
+                    context,
+                    copy.text(loading ? 'loading' : 'preparing_voice'),
                   ),
-                  IconButton(
-                    tooltip: copy.text(playing ? 'pause' : 'play'),
-                    icon: Icon(playing ? Icons.pause : Icons.play_arrow),
-                    onPressed: !playable
-                        ? null
-                        : () => playing ? a.command('pause') : play(),
-                  ),
-                  IconButton(
-                    tooltip: copy.text('stop'),
-                    icon: const Icon(Icons.stop),
-                    onPressed: a?.stop,
-                  ),
-                  IconButton(
-                    tooltip: tr(context, "Stop and close listening"),
-                    icon: const Icon(Icons.stop_circle_outlined),
-                    onPressed: () async {
-                      await a?.stop();
-                      if (mounted) widget.onClose();
-                    },
-                  ),
-                  IconButton(
-                    tooltip: copy.text('next'),
-                    icon: const Icon(Icons.skip_next),
-                    onPressed: !playable
-                        ? null
-                        : () =>
-                              play((a.index + 1).clamp(0, a.chunks.length - 1)),
-                  ),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      padding: EdgeInsets.zero,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    IconButton(
+                      tooltip: copy.text('previous'),
+                      icon: const Icon(Icons.skip_previous),
+                      onPressed: !playable
+                          ? null
+                          : () => play(
+                              (a.index - 1).clamp(0, a.chunks.length - 1),
+                            ),
                     ),
-                    onPressed: () async {
-                      const speeds = [.75, 1.0, 1.25, 1.5, 1.75, 2.0];
-                      update(
-                        () => rate = speeds.firstWhere(
-                          (v) => v > rate,
-                          orElse: () => speeds.first,
+                    IconButton(
+                      tooltip: copy.text(playing ? 'pause' : 'play'),
+                      icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+                      onPressed: !playable
+                          ? null
+                          : () => playing ? a.command('pause') : play(),
+                    ),
+                    IconButton(
+                      tooltip: copy.text('stop'),
+                      icon: const Icon(Icons.stop),
+                      onPressed: a?.stop,
+                    ),
+                    IconButton(
+                      tooltip: tr(context, "Stop and close listening"),
+                      icon: const Icon(Icons.stop_circle_outlined),
+                      onPressed: () async {
+                        await a?.stop();
+                        if (mounted) widget.onClose();
+                      },
+                    ),
+                    IconButton(
+                      tooltip: copy.text('next'),
+                      icon: const Icon(Icons.skip_next),
+                      onPressed: !playable
+                          ? null
+                          : () => play(
+                              (a.index + 1).clamp(0, a.chunks.length - 1),
+                            ),
+                    ),
+                    Expanded(
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          padding: EdgeInsets.zero,
                         ),
-                      );
-                      savePreferences();
-                      if (playing) await play();
-                    },
-                    child: Text('${rate.toStringAsFixed(2)}×'),
-                  ),
-                ],
-              ),
-              if (a?.state == ListeningState.preparing)
-                Semantics(
-                  liveRegion: true,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                    child: Row(
-                      children: [
-                        const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                        onPressed: () async {
+                          const speeds = [.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+                          update(
+                            () => rate = speeds.firstWhere(
+                              (v) => v > rate,
+                              orElse: () => speeds.first,
+                            ),
+                          );
+                          savePreferences();
+                          if (playing) await play();
+                        },
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('${rate.toStringAsFixed(2)}×'),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(child: Text(copy.text('preparing_voice'))),
-                      ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (a != null && a.chunks.isEmpty) Text(copy.text('empty')),
+                if (!loading && voices.isEmpty)
+                  Text(copy.text(languageError ?? 'unavailable')),
+                if (a?.error != null)
+                  Text(
+                    copy.text(
+                      a!.error == 'position_unsaved'
+                          ? 'position'
+                          : playbackErrorKey(a.error),
                     ),
                   ),
-                ),
-              if (loading) Text(copy.text('loading')),
-              if (a != null && a.chunks.isEmpty) Text(copy.text('empty')),
-              if (!loading && voices.isEmpty)
-                Text(copy.text(languageError ?? 'unavailable')),
-              if (a?.error != null)
-                Text(
-                  copy.text(
-                    a!.error == 'position_unsaved'
-                        ? 'position'
-                        : playbackErrorKey(a.error),
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

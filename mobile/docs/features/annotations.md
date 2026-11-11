@@ -1,5 +1,50 @@
 # Notes, highlights, source notebooks, and writing documents
 
+## Notes retain references without highlighting — 2026-11-10
+
+Creating a text or dictated note on selected text or a whole passage retains its
+reference and gutter note icon, without painting its range yellow. Only explicit
+highlights/search matches and temporary reading/audio focus paint text. Removing
+an overlapping explicit highlight leaves the note icon and an uncolored reference.
+This supersedes the November 3 restoration below and ADR 043's note coloring.
+
+The shared `ReaderAnnotations` renderer excludes annotations with a note payload
+from yellow painting, preserving marker grouping/navigation in scrolling, paged
+and guided readers. No source, note, quotation, original, UUID, code-point locator,
+SQLite/API contract or backend boundary changes. Existing notes need no migration.
+Validation covers both themes, page/scroll readers, Unicode selection-note saves,
+independent highlights and icon navigation. Original PDF coordinates, speed-reader
+annotations and real-device gestures remain existing limitations. See
+[decision 045](../decisions/045-note-references-and-capture-readiness.md).
+
+
+## Note range highlighting restored — 2026-11-03
+
+Saved source notes again paint their referenced text yellow while retaining the
+existing tappable gutter icon and grouped-note menu. This applies to existing
+and new notes in scrolling, paged and guided extracted readers, in light and
+dark themes. It supersedes the reference-only rendering introduced on October
+22. Removing an independent highlight leaves the note's mark and icon visible.
+Temporary speech/guided focus still takes precedence; yellow returns when it moves.
+
+Implementation/contracts: `ReaderAnnotations` includes note ranges in its existing
+yellow span composition. No separate highlight record, API/schema change or data
+migration is needed. Source originals, note UUIDs, quotations, Unicode code-point
+locators and local-only transport boundaries remain unchanged. Existing
+whole-passage notes mark their saved range; hidden-only/invalid ranges cannot be
+painted and remain available in notebooks. Original PDF pages and one-word speed
+reading do not display these extracted-text annotations.
+
+Validation covers selection-note saving, exact Unicode anchors, yellow text and
+icon navigation in scrolling/page modes, both themes, overlap with independent
+highlights and removal of those highlights, unchanged source text and zero
+backend requests. Native Android/iOS visual, gesture and accessibility acceptance
+requires device checks. See [decision 043](../decisions/043-note-range-highlighting.md).
+
+Verification: all 55 targeted selection, guided-reader, rendering, inline-link,
+local-first and repository tests passed. Static analysis of the two changed Dart
+files and `git diff --check` passed.
+
 ## Standalone mobile update — 2026-10-23
 
 Current user behavior: this feature runs entirely in the mobile project without a backend, account, subscription, AI, billing or telemetry request. Article capture contacts only the original site. Cloud/account/upgrade descriptions in older sections below are historical future-integration contracts, not available actions.
@@ -191,3 +236,15 @@ Writing documents show an Attached notes count that opens a scrollable sheet wit
 Implementation: the reader editor expands inside a bounded Column rather than following notebook previews inside one ListView. Only the drawer consumes its keyboard inset; standalone editor screens use Scaffold resizing and pass keyboard visibility to the reusable editor because Scaffold removes the consumed body inset. The editor/controller is retained through these layout changes. No database, API, Markdown, UUID, locator, attachment or explicit-save contract changes; no transport is added. Word counts use whitespace-separated visible text, not Markdown syntax or language-specific tokenization.
 
 Validation: keyboard-inset widget regressions cover 390×844 viewports, light/dark themes and paged/scrolling readers, checking the writing viewport and Save remain above the keyboard, controller/selection and unsaved text survive, notebook previews return, and saves preserve source provenance without transport. Document tests cover typing with an attachment, opening its sheet, reference navigation and refreshed shared edits. Native Android/iOS keyboard animations, predictive text, IMEs and accessibility still require device verification.
+
+## Dismiss note actions from the text — 2026-11-10
+
+When the reader's note button exposes Write/Speak actions, tapping outside that
+action group, including directly on source text, closes it. A TapRegion handles
+outside pointer events without consuming text gestures; inside taps still open
+the existing note drawer or dictation flow. Back and the close button remain
+available. No note is created by dismissing the menu. There are no API, SQLite,
+UUID, Unicode locator, original-file or transport changes, and no new
+architectural decision. Widget validation checks outside dismissal, subsequent
+note opening and unchanged source/notes with zero backend calls. Native selection
+and accessibility behavior still require Android/iOS device checks.

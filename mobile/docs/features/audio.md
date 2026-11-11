@@ -1,5 +1,125 @@
 # Local mobile listening and dictated text notes
 
+## Opening words and actual capture readiness — 2026-11-10
+
+Android no longer waits for `checkRecognitionSupport` before every dictated note:
+that optional inventory probe could delay microphone startup by up to 1.5 seconds,
+during which speech cannot be captured. Capture uses cached inventory when available
+and retains direct on-device language validation plus the existing same-language
+regional retry. `onReadyForSpeech` remains the readiness boundary, as specified by
+[Android](https://developer.android.com/reference/android/speech/RecognitionListener).
+
+Previously iOS acknowledged Listening after `AVAudioEngine.start`, before observing
+input. It now returns `{awaitsReady: true}` and emits `dictationReady` only after
+appending its first nonempty input buffer to the on-device recognition request.
+The first buffer is retained in the recognition stream. First-buffer notification
+is session/request guarded and emitted once; late callbacks cannot open a new note.
+See [Apple's input node documentation](https://developer.apple.com/documentation/AVFAudio/AVAudioEngine/inputNode).
+
+Both platforms show preparation until capture readiness and request one light
+haptic cue at that transition, without a sound that could enter the recording.
+Speak at **Listening**; haptic support depends on the phone/settings. Failed haptic
+feedback does not interrupt capture. Early/late readiness, duplicate/stale events,
+full opening phrases and feedback failures are regression-tested with transport
+doubles. No artificial delay, recording file, cloud recognition, schema, source
+locator, note identity or playback change is introduced.
+
+These code paths establish avoidable startup latency and premature iOS feedback,
+not a reproduced OEM recognition failure. Physical Android/iPhone tests must verify
+opening words across repeated cold/warm captures; audio spoken before microphone
+readiness cannot be recovered. See [decision 045](../decisions/045-note-references-and-capture-readiness.md).
+
+
+## Prominent, nonmodal audio waits — 2026-11-10
+
+Opening Listen shows a bordered, rounded tonal status panel with an animated
+spinner while installed offline voices are checked (including local language
+detection). After Play the same panel explains voice preparation until native
+playback starts, including subsequent segment waits. Existing English, Italian,
+Catalan and Spanish messages wrap with accessibility text scaling. The panel is
+above the controls within the bottom player, outside the reading viewport; it
+does not overlay text, take focus or block reading gestures. When waiting ends,
+it disappears and the reader regains that space. Pause, Stop and close remain
+available during preparation. The player surface, top border and elevation also
+separate the controls from the reading background in light and dark themes.
+
+Implementation/contracts: `SpeechPlayer` shares one live-region status component
+for existing `loading` and `ListeningState.preparing` states, with inventory
+checking taking precedence. Theme `primaryContainer`/`onPrimaryContainer` colors,
+a primary border and medium-weight text distinguish the wait from the player
+surface. No timer, percentage or guaranteed start time is added; playback state
+and existing localized copy remain authoritative. No native/HTTP API, persistence,
+UUID, code-point locator, original, source text, annotation, transport or dependency
+changes. See [decision 044](../decisions/044-prominent-audio-waits.md).
+
+Validation: focused widget regressions hold voice discovery pending and exercise
+Play/Pause in all four languages, both themes, at 320px with 1.6× text. They check
+persistent visible progress, live announcements, no overflow, controls below the
+status and over 400px of unobscured reading height on a 740px viewport. Existing
+state-transition and local-only audio tests cover playback, errors, stop and stale
+callbacks. Actual Android/iOS visual contrast, screen-reader announcements and
+audible startup timing still require device acceptance. At extreme text sizes or
+short viewports, the wrapping panel consumes additional reading space.
+
+
+## Automatic audio follow — 2026-11-03
+
+Listening enables **Follow passage** by default each time the player opens.
+The scrolling reader keeps the current sentence/segment's first line in view,
+including later sentences inside a single long paragraph. When that line leaves
+the upper reading band, a short scroll brings it toward the upper quarter of the
+text viewport. Already visible lines do not trigger movement. Page mode selects
+the page containing the spoken segment, including seeks within the same passage.
+Audio settings can disable follow for free browsing; enabling it during playback
+immediately reveals the current segment. Paused, stopped, preparing and stale
+native events do not request a new follow movement.
+
+Implementation/contracts: `SpeechPlayer.onFollow` now passes `SpeechChunk`
+instead of a passage ID. `SourceReader` projects its original code-point bounds
+through the visual `ReaderText` map, preserving PDF speech/display differences,
+then shares line measurement with search navigation. Indexed jumps materialize
+distant passages; a generation check rejects superseded pending scroll requests.
+No HTTP/native speech method, database, saved audio-position format, UUID,
+source text, original file or annotation changes. Everything remains local.
+See [decision 043](../decisions/043-audio-sentence-follow.md).
+
+Validation: 52 focused tests passed across reader follow, search, controls,
+native-event integration and local speech; Flutter analysis passed. New checks
+cover emoji source offsets, long-passage forward/backward seeks, distant passages,
+scroll/page modes, default follow, toggle behavior, stale/preparing/paused events,
+unchanged source/annotations and zero backend requests.
+
+Limitations: follow uses the existing sentence/bounded-segment events, not
+word-level timing; very long segments at large accessibility sizes can exceed a
+screen. It follows extracted text, not the original PDF page viewport. Real
+Android/iOS visual smoothness, audible timing and lock-screen return behavior
+require device acceptance. No cloud authorization behavior is changed.
+
+
+## Piper startup and visible failures — 2026-11-03
+
+Downloaded voices now have a bounded 120-second preparation window for cold
+model loading/first synthesis and missing subsequent WAVs, on Android and iOS.
+System voices retain the 15-second startup deadline. Preparing remains visible
+until playback, cancellation or failure; this is not an estimated wait time.
+Initial synthesis exceptions and timeouts now retain the retry explanation even
+when native cleanup emits Stopped. Late callbacks cannot restart failed sessions;
+Play explicitly retries. Errors appear before waiting for safe inference cleanup.
+
+Implementation/contracts: DownloadedSpeech publishes playback_synthesis before
+startup cleanup and suppresses its Stopped event. AudioCoordinator invalidates a
+failed session before cleanup. Native WAV deadlines match local startup. No
+channel shape, stored content/position, UUID, code-point locator, original,
+annotation, dependency or transport changes. See [decision 042](../decisions/042-local-voice-startup-failures.md).
+
+Validation covers cold startup beyond 15 seconds, bounded deadlines, synchronous
+Stopped callbacks, slow cleanup, native failures, late events, explicit retry and
+an initial model-load failure through the reader coordinator. These are simulated
+regressions. The reported Android inference failure itself has no device trace;
+audible phone playback remains unverified. Increasing a deadline does not fix
+corrupt models, native runtime failures or unavailable audio output. iOS can end
+background preparation earlier under its own lifecycle limits.
+
 ## Visible voice preparation — 2026-11-02
 
 After Play, the reader footer shows an animated spinner and “Preparing the

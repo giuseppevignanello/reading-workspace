@@ -32,12 +32,14 @@ void main() {
         ],
       });
       final before = await store.get('documents', -1);
+      await store.setMeta(ReaderAppearance.alignmentKey, 'justify');
       await store.setMeta(ReaderAppearance.fontKey, 'sans');
       await store.setMeta(ReaderAppearance.backgroundKey, 'sepia');
       await store.setMeta(ReaderAppearance.sizeKey, '34.0');
       await store.db.close();
       store = await LocalStore.open(0, databasePath: path);
       final appearance = await ReaderAppearance.load(store);
+      expect(appearance.alignment, ReaderAlignment.justify);
       expect(appearance.font, ReaderFont.sans);
       expect(appearance.background, ReaderBackground.sepia);
       expect(appearance.size, 34);
@@ -46,10 +48,12 @@ void main() {
       expect(await store.db.query('outbox'), isEmpty);
       for (final invalid in ['NaN', 'Infinity', '-1', '999', 'nonsense']) {
         await store.setMeta(ReaderAppearance.sizeKey, invalid);
+        await store.setMeta(ReaderAppearance.alignmentKey, 'unknown');
         await store.setMeta(ReaderAppearance.fontKey, 'unknown');
         await store.setMeta(ReaderAppearance.backgroundKey, 'unknown');
         final fallback = await ReaderAppearance.load(store);
         expect(fallback.size, 19);
+        expect(fallback.alignment, ReaderAlignment.left);
         expect(fallback.font, ReaderFont.serif);
         expect(fallback.background, ReaderBackground.system);
       }
@@ -114,6 +118,18 @@ void main() {
         tester.widget<DropdownButtonFormField<double>>(size).initialValue,
         19,
       );
+      final alignment = find.byType(DropdownButtonFormField<ReaderAlignment>);
+      await tester.ensureVisible(alignment);
+      await tester.tap(alignment);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Right').last);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<DropdownButtonFormField<ReaderAlignment>>(alignment)
+            .initialValue,
+        ReaderAlignment.left,
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -149,6 +165,20 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Noto Sans').last);
       await tester.pumpAndSettle();
+      final alignment = find.byType(DropdownButtonFormField<ReaderAlignment>);
+      await tester.ensureVisible(alignment);
+      await tester.tap(alignment);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Justified').last);
+      await tester.pumpAndSettle();
+      expect(store.metadata[ReaderAppearance.alignmentKey], 'justify');
+      final preview = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const ValueKey('reader-appearance-preview')),
+          matching: find.byType(Text),
+        ),
+      );
+      expect(preview.textAlign, TextAlign.justify);
       final sepia = find.widgetWithText(ChoiceChip, 'Sepia');
       await tester.ensureVisible(sepia);
       await tester.tap(sepia);
@@ -162,6 +192,7 @@ void main() {
       final passage = tester.widget<SelectableText>(
         find.byType(SelectableText).first,
       );
+      expect(passage.textAlign, TextAlign.justify);
       expect(passage.style!.fontFamily, ReaderFont.sans.family);
       expect(passage.style!.color, ReaderBackground.sepia.foreground);
       await tester.pumpWidget(
@@ -179,76 +210,94 @@ void main() {
         ReaderFont.sans,
       );
       expect(tester.widget<ChoiceChip>(sepia).selected, isTrue);
+      expect(
+        tester
+            .widget<DropdownButtonFormField<ReaderAlignment>>(alignment)
+            .initialValue,
+        ReaderAlignment.justify,
+      );
       expect(tester.takeException(), isNull);
     },
   );
 
-  for (final mode in ['scroll', 'pages', 'speed', 'guided']) {
-    testWidgets(
-      'saved appearance applies on reopening $mode without backend requests',
-      (tester) async {
-        final doc = <String, dynamic>{
-          'id': -1,
-          'type': 'text',
-          'title': 'Book',
-          'passages': [
-            {'id': 'one', 'text': '😀 café source'},
-          ],
-        };
-        var requests = 0;
-        final api = WorkspaceApi(
-          client: MockClient((_) async {
-            requests++;
-            throw StateError('No backend');
-          }),
-        );
-        addTearDown(api.client.close);
-        final store = ReaderStore(
-          doc,
-          preferences: {
-            'reader_mode': mode,
-            ReaderAppearance.fontKey: 'sans',
-            ReaderAppearance.sizeKey: '27',
-            ReaderAppearance.backgroundKey: 'sepia',
-          },
-        );
-        final repo = ReaderRepository(api, store);
-        for (var open = 0; open < 2; open++) {
-          await tester.pumpWidget(
-            MaterialApp(
-              home: SourceReader(document: doc, repo: repo),
-            ),
+  for (final alignment in ReaderAlignment.values) {
+    for (final mode in ['scroll', 'pages', 'speed', 'guided']) {
+      testWidgets(
+        'saved appearance applies on reopening $mode/${alignment.name} without backend requests',
+        (tester) async {
+          final doc = <String, dynamic>{
+            'id': -1,
+            'type': 'text',
+            'title': 'Book',
+            'passages': [
+              {
+                'id': 'one',
+                'text': '😀 café source',
+                'links': [
+                  {'text': 'café', 'url': 'https://example.com'},
+                ],
+              },
+            ],
+          };
+          var requests = 0;
+          final api = WorkspaceApi(
+            client: MockClient((_) async {
+              requests++;
+              throw StateError('No backend');
+            }),
           );
-          await tester.pumpAndSettle();
-          final scaffold = tester.widget<Scaffold>(
-            find
-                .descendant(
-                  of: find.byType(SourceReader),
-                  matching: find.byType(Scaffold),
-                )
-                .first,
+          addTearDown(api.client.close);
+          final store = ReaderStore(
+            doc,
+            preferences: {
+              'reader_mode': mode,
+              ReaderAppearance.alignmentKey: alignment.name,
+              ReaderAppearance.fontKey: 'sans',
+              ReaderAppearance.sizeKey: '27',
+              ReaderAppearance.backgroundKey: 'sepia',
+            },
           );
-          expect(scaffold.backgroundColor, ReaderBackground.sepia.background);
-          if (mode == 'speed') {
-            final speed = tester.widget<SpeedReader>(find.byType(SpeedReader));
-            expect(speed.fontFamily, ReaderFont.sans.family);
-            expect(speed.textSize, 27);
-            expect(speed.textColor, ReaderBackground.sepia.foreground);
-          } else {
-            final text = tester
-                .widgetList<SelectableText>(find.byType(SelectableText))
-                .first;
-            expect(text.style!.fontFamily, ReaderFont.sans.family);
-            expect(text.style!.fontSize, 27);
-            expect(text.style!.color, ReaderBackground.sepia.foreground);
+          final repo = ReaderRepository(api, store);
+          for (var open = 0; open < 2; open++) {
+            await tester.pumpWidget(
+              MaterialApp(
+                home: SourceReader(document: doc, repo: repo),
+              ),
+            );
+            await tester.pumpAndSettle();
+            final scaffold = tester.widget<Scaffold>(
+              find
+                  .descendant(
+                    of: find.byType(SourceReader),
+                    matching: find.byType(Scaffold),
+                  )
+                  .first,
+            );
+            expect(scaffold.backgroundColor, ReaderBackground.sepia.background);
+            if (mode == 'speed') {
+              final speed = tester.widget<SpeedReader>(
+                find.byType(SpeedReader),
+              );
+              expect(speed.fontFamily, ReaderFont.sans.family);
+              expect(speed.textSize, 27);
+              expect(speed.textColor, ReaderBackground.sepia.foreground);
+            } else {
+              final text = tester
+                  .widgetList<SelectableText>(find.byType(SelectableText))
+                  .first;
+              expect(text.textAlign, alignment.textAlign);
+              expect(text.style!.fontFamily, ReaderFont.sans.family);
+              expect(text.style!.fontSize, 27);
+              expect(text.style!.color, ReaderBackground.sepia.foreground);
+            }
+            expect(tester.takeException(), isNull);
+            await tester.pumpWidget(const SizedBox());
+            await tester.pumpAndSettle();
           }
-          expect(tester.takeException(), isNull);
-          await tester.pumpWidget(const SizedBox());
-          await tester.pumpAndSettle();
-        }
-        expect(requests, 0);
-        expect(doc['passages'][0]['text'], '😀 café source');
-      },
-    );
+          expect(requests, 0);
+          expect(doc['passages'][0]['text'], '😀 café source');
+        },
+      );
+    }
   }
 }

@@ -275,17 +275,14 @@ class LocalSpeech(private val activity: Activity, messenger: BinaryMessenger) : 
                     if (final) cancelDictation()
                 }
             })
-            queryInstalled(local, language) { installed ->
-                if (dictation != session || recognizer !== local) { result.error("cancelled", "Dictation cancelled", null); return@queryInstalled }
-                if (!foreground) { cancelDictation(); result.error("cancelled", "Dictation cancelled in background", null); return@queryInstalled }
-                installedLanguages = installed
-                language = SpeechLocales.installedLocale(language, installed)
-                if (locale == "auto" && installed.isNotEmpty() && language !in installed) language = installed.first()
-                // startListening only queues startup; the microphone is ready
-                // when onReadyForSpeech arrives, not when this method returns.
-                try { local.startListening(intent()); result.success(mapOf("awaitsReady" to true)) }
-                catch (_: Exception) { cancelDictation(); result.error("unavailable", "On-device recognition unavailable", null) }
-            }
+            // Inventory probes can take 1.5s and do not capture any audio.
+            // Use the optional cached inventory; let the dedicated recognizer
+            // validate the requested language instead of probing on every note.
+            language = SpeechLocales.installedLocale(language, installedLanguages)
+            if (locale == "auto" && installedLanguages.isNotEmpty() && language !in installedLanguages) language = installedLanguages.first()
+            // Only onReadyForSpeech permits Flutter to advertise Listening.
+            try { local.startListening(intent()); result.success(mapOf("awaitsReady" to true)) }
+            catch (_: Exception) { cancelDictation(); result.error("unavailable", "On-device recognition unavailable", null) }
         } catch (_: Exception) { cancelDictation(); result.error("unavailable", "On-device recognition unavailable", null) }
     }
     private fun recognitionCode(error: Int): String = when (error) {

@@ -209,6 +209,17 @@ class DownloadedSpeech implements SpeechTransport {
       session.pumping = false;
       _pump(session);
     } catch (_) {
+      if (!session.cancelled) {
+        // Native cleanup emits Stopped synchronously on some devices. Preserve
+        // the synthesis failure rather than turning the reader silently idle.
+        _failedSession = session.id;
+        _events.add({
+          'type': 'error',
+          'session': session.id,
+          'index': session.index,
+          'reason': 'playback_synthesis',
+        });
+      }
       try {
         await native.call('stop', {'session': session.id});
       } catch (_) {

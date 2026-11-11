@@ -1,5 +1,21 @@
 # Mobile interface language — 2026-10-30
 
+## Text terminology — 2026-11-10
+
+Plural library terminology now reads **Testi** (Italian), **Texts** (English),
+and **Textos** (Catalan/Spanish), including notebook headings, search, saved-item
+summaries, help and deletion copy. Grammatical articles/adjectives follow the new
+nouns. Literal lookup keys remain stable; English has explicit display overrides
+rather than changing identifiers throughout active reader work. User-authored
+content, singular bibliographic references, open-source licensing copy, persisted
+records and API/storage names are unchanged. No migration or transport is added.
+
+Validation: `text_terminology_test.dart` checks all four headings and summaries,
+absence of the old plural terms in translations, and verbatim interpolated user
+content. Existing placeholder, language preference and workspace tests still apply.
+Native localization/accessibility acceptance requires device verification.
+
+
 ## Behavior
 
 The complete Flutter interface has bundled English, Italian, Catalan and Spanish copy: navigation, Settings, capture, collections, source notebooks, note/document editors, reader controls, appearance, search, deletion/export/backup dialogs and local audio/dictation messages. Flutter Material/Cupertino controls and the rich-text editor use the resolved locale too.

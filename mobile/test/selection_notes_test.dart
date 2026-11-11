@@ -29,6 +29,66 @@ void main() {
     expect(view.displayRange(7, 8), (start: 0, end: 2));
   });
 
+  for (final dark in [false, true]) {
+    testWidgets(
+      'note references keep icons without painting text, dark=$dark',
+      (tester) async {
+        final note = {'id': 1, 'body': 'Thought'};
+        Map<String, dynamic>? opened;
+        Widget content(bool highlighted) => MaterialApp(
+          theme: ThemeData(
+            brightness: dark ? Brightness.dark : Brightness.light,
+          ),
+          home: Scaffold(
+            body: ReaderAnnotations(
+              selectable: const SelectableText('One two three'),
+              annotations: [
+                if (highlighted) const ReaderAnnotation(0, 7),
+                ReaderAnnotation(4, 7, note: note),
+              ],
+              onOpenNote: (value) => opened = value,
+            ),
+          ),
+        );
+        await tester.pumpWidget(content(true));
+        // The explicit overlapping highlight paints the text before removal.
+        final highlightedSpan = tester
+            .widget<SelectableText>(find.byType(SelectableText))
+            .textSpan!;
+        expect(
+          highlightedSpan.children!
+              .whereType<TextSpan>()
+              .singleWhere((s) => s.text == 'two')
+              .style
+              ?.backgroundColor,
+          const Color(0xffffd966),
+        );
+        // Removing it leaves only the reference icon, with no background.
+        await tester.pumpWidget(content(false));
+        final span = tester
+            .widget<SelectableText>(find.byType(SelectableText))
+            .textSpan!;
+        expect(span.toPlainText(), 'One two three');
+        final parts = span.children!.cast<TextSpan>();
+        expect(
+          parts.singleWhere((s) => s.text == 'two').style?.backgroundColor,
+          isNull,
+        );
+        expect(parts.singleWhere((s) => s.text == 'two').style?.color, isNull);
+        expect(
+          parts.singleWhere((s) => s.text == 'One ').style?.backgroundColor,
+          isNull,
+        );
+        expect(
+          parts.singleWhere((s) => s.text == ' three').style?.backgroundColor,
+          isNull,
+        );
+        await tester.tap(find.byTooltip('Open note'));
+        expect(opened, same(note));
+      },
+    );
+  }
+
   testWidgets(
     'overlapping marks retain selectable text and expose every note',
     (tester) async {

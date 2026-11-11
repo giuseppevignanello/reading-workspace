@@ -49,6 +49,7 @@ class GuidedReader extends StatefulWidget {
   final Widget Function(Map<String, dynamic>, ReaderText, SourceTextRange)
   textBuilder;
   final Object? displayRevision;
+  final TextAlign textAlign;
   final String? initialPassage;
   final double initialFraction;
   final bool lines;
@@ -64,6 +65,7 @@ class GuidedReader extends StatefulWidget {
     required this.style,
     required this.textBuilder,
     this.displayRevision,
+    this.textAlign = TextAlign.left,
     this.initialPassage,
     this.initialFraction = 0,
     required this.lines,
@@ -114,6 +116,7 @@ class GuidedReaderState extends State<GuidedReader>
   }
 
   TextPainter _painter() => TextPainter(
+    textAlign: widget.textAlign,
     text: TextSpan(text: _display.text, style: _style),
     textDirection: _direction,
     textScaler: _scaler,
@@ -262,6 +265,7 @@ class GuidedReaderState extends State<GuidedReader>
             _scaler = MediaQuery.textScalerOf(context);
             _direction = Directionality.of(context);
             final signature = Object.hash(
+              widget.textAlign,
               _width,
               _scaler,
               _direction,
@@ -285,6 +289,7 @@ class GuidedReaderState extends State<GuidedReader>
                 _measure();
               }
               _signature = Object.hash(
+                widget.textAlign,
                 _width,
                 _scaler,
                 _direction,

@@ -152,3 +152,17 @@ Navigation state decision: [transient search navigation](../decisions/042-transi
 
 Verification: 54 targeted reader, workspace-flow, local-first and repository tests
 passed; Flutter analysis reported no issues. Device acceptance remains separate.
+
+## Open newly created writing documents — 2026-11-10
+
+Documents → Create empty document now opens the newly saved draft directly in
+the existing editor after refreshing the workspace. It reuses the returned note
+record, including its stable identity, rather than creating a second draft.
+Saving and returning follow the normal editor flow; dismissing an unchanged
+editor retains the already created empty document. Navigation checks mounted
+state after refresh. Creation errors retain existing workspace error handling.
+No API, schema, UUID, source, annotation, subscription or transport contracts
+change; mobile stays local and anonymous. No new architectural decision is
+needed. A real SQLite widget regression verifies immediate editor opening, title
+editing/saving, one retained draft and zero backend requests. Native keyboard and
+platform acceptance remain device checks.

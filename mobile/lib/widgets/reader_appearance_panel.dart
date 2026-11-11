@@ -146,6 +146,37 @@ class _ReaderAppearancePanelState extends State<ReaderAppearancePanel> {
                   },
           ),
           const SizedBox(height: 16),
+          DropdownButtonFormField<ReaderAlignment>(
+            key: ValueKey(
+              'reader-alignment-${value.alignment.name}-$_revision',
+            ),
+            initialValue: value.alignment,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: tr(context, "Text alignment"),
+              prefixIcon: Icon(value.alignment.icon),
+            ),
+            items: ReaderAlignment.values
+                .map(
+                  (alignment) => DropdownMenuItem(
+                    value: alignment,
+                    child: Text(tr(context, alignment.label)),
+                  ),
+                )
+                .toList(),
+            onChanged: !enabled
+                ? null
+                : (alignment) {
+                    if (alignment != null) {
+                      _save(
+                        ReaderAppearance.alignmentKey,
+                        alignment.name,
+                        value.copyWith(alignment: alignment),
+                      );
+                    }
+                  },
+          ),
+          const SizedBox(height: 16),
           Row(
             children: [
               Icon(Icons.palette_outlined),
@@ -196,6 +227,7 @@ class _ReaderAppearancePanelState extends State<ReaderAppearancePanel> {
                 border: Border.all(color: Theme.of(context).dividerColor),
               ),
               child: Text(
+                textAlign: value.alignment.textAlign,
                 tr(context, "A quiet moment to read.\nAa · àèìòù · 0123456789"),
                 style: TextStyle(
                   fontFamily: value.font.family,

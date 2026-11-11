@@ -63,6 +63,7 @@ class AudioCoordinator extends ChangeNotifier {
         _session = null;
         _save();
       case 'error':
+        _session = null;
         _fail(event['reason'] is String ? event['reason'] as String : null);
         return;
       default:
@@ -108,15 +109,22 @@ class AudioCoordinator extends ChangeNotifier {
             'rate': rate.clamp(.75, 2.0),
             'sleepMinutes': sleepMinutes,
           })
-          .timeout(const Duration(seconds: 15));
+          // Local voices load a model and synthesize the first WAV before
+          // acknowledging. Cold inference on a phone can exceed OS TTS startup.
+          .timeout(
+            Duration(seconds: voice.id.startsWith('local-piper:') ? 120 : 15),
+          );
     } catch (failure) {
+      if (_session == session) {
+        // Invalidate before cleanup: native Stop must not erase the failure or
+        // allow a late Playing callback to restart this timed-out request.
+        _session = null;
+        _fail(failure is PlatformException ? failure.code : null);
+      }
       try {
         await transport.call('stop', {'session': session});
       } catch (_) {
         /* Already stopped. */
-      }
-      if (_session == session) {
-        _fail(failure is PlatformException ? failure.code : null);
       }
     }
   }

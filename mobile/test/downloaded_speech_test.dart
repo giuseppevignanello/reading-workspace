@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/audio/downloaded_speech.dart';
+import 'package:mobile/audio/audio_coordinator.dart';
 import 'package:mobile/audio/native_speech.dart';
 import 'package:mobile/audio/voice_pack_catalog.dart';
 import 'package:mobile/audio/voice_pack_store.dart';
@@ -13,12 +14,16 @@ import 'package:mobile/widgets/reader_text.dart';
 class MediaBridge implements SpeechTransport {
   final stream = StreamController<Map<String, dynamic>>.broadcast(sync: true);
   final calls = <({String method, Map<String, dynamic> args})>[];
+  bool emitStops = false;
   @override
   Stream<Map<String, dynamic>> get events => stream.stream;
   @override
   Future<dynamic> call(String method, [Map<String, dynamic>? arguments]) async {
     calls.add((method: method, args: arguments ?? {}));
     if (method == 'voices') return [];
+    if (method == 'stop' && emitStops) {
+      stream.add({'type': 'stopped', 'session': arguments!['session']});
+    }
     return null;
   }
 }
@@ -94,6 +99,33 @@ void main() {
     await subscription.cancel();
     await bridge.stream.close();
     await root.delete(recursive: true);
+  });
+
+  test('initial model failure survives native Stop in the reader', () async {
+    bridge.emitStops = true;
+    await subscription.cancel();
+    speech = DownloadedSpeech(
+      bridge,
+      packs,
+      temporaryDirectory: () async => root,
+      openSynthesizer: (_, _) async => throw StateError('Model load failed'),
+    );
+    subscription = speech.events.listen((_) {});
+    final audio = AudioCoordinator(
+      transport: speech,
+      chunks: speechChunks('p1', ReaderText('Una frase.')),
+      savePosition: (_) async {},
+    );
+    await audio.start(
+      voice: SpeechVoice(pack.voiceId, pack.name, pack.locale),
+      rate: 1,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(audio.state, ListeningState.failed);
+    expect(audio.error, 'playback_synthesis');
+    expect(bridge.calls.where((c) => c.method == 'stop'), isNotEmpty);
+    expect(await root.list().toList(), isEmpty);
+    audio.dispose();
   });
 
   test('native audio waits become session-scoped preparation events', () async {

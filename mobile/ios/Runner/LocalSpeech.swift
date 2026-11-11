@@ -166,7 +166,7 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
             DispatchQueue.main.async {
               guard let self = self, self.dictation == token else { result(FlutterError(code: "cancelled", message: "Cancelled", details: nil)); return }
               guard allowed else { self.cancelDictation(); result(self.failure()); return }
-              do { try self.startDictation(token, locale); result(nil) }
+              do { try self.startDictation(token, locale); result(["awaitsReady": true]) }
               catch { self.cancelDictation(); result(self.failure()) }
             }
           }
@@ -254,7 +254,7 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
         }
       }
       audioFiles.removeValue(forKey: index); emit("audioRequest")
-      fileTimeout = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+      fileTimeout = Timer.scheduledTimer(withTimeInterval: 120, repeats: false) { [weak self] _ in
         guard let self = self, self.session != nil, !self.paused, self.filePlayer == nil else { return }
         self.emit("error", ["reason": "playback_synthesis"]); self.stop(notify: false)
       }
@@ -292,7 +292,20 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else { throw NSError(domain: "LocalSpeech", code: 2) }
-    input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in bufferRequest.append(buffer) }
+    // Engine startup acknowledges the request; the first actual input buffer
+    // proves capture is flowing. Append that buffer before advertising readiness.
+    var announcedReady = false // Accessed only by this tap's serial audio callback.
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+      guard buffer.frameLength > 0 else { return }
+      bufferRequest.append(buffer)
+      if !announcedReady {
+        announcedReady = true
+        DispatchQueue.main.async {
+          guard let self = self, self.dictation == token, self.request === bufferRequest else { return }
+          self.sink?(["type": "dictationReady", "session": token])
+        }
+      }
+    }
     tapInstalled = true
     recognition = recognizer.recognitionTask(with: bufferRequest) { [weak self] result, error in
       DispatchQueue.main.async {

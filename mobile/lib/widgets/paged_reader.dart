@@ -21,6 +21,7 @@ class PagedReader extends StatefulWidget {
   final String? initialPassage;
   final double initialFraction;
   final Object? displayRevision;
+  final TextAlign textAlign;
   final double textRightInset;
 
   const PagedReader({
@@ -33,6 +34,7 @@ class PagedReader extends StatefulWidget {
     this.initialPassage,
     this.initialFraction = 0,
     this.displayRevision,
+    this.textAlign = TextAlign.left,
     this.textRightInset = 0,
   });
 
@@ -123,6 +125,7 @@ class PagedReaderState extends State<PagedReader> {
       );
       final painter =
           TextPainter(
+            textAlign: widget.textAlign,
             text: TextSpan(text: text.substring(_offset), style: style),
             textDirection: _direction,
             textScaler: _scaler,
@@ -156,6 +159,7 @@ class PagedReaderState extends State<PagedReader> {
       if (end <= _offset) end = text.length;
       final slicePainter =
           TextPainter(
+            textAlign: widget.textAlign,
             text: TextSpan(text: text.substring(_offset, end), style: style),
             textDirection: _direction,
             textScaler: _scaler,
@@ -242,6 +246,7 @@ class PagedReaderState extends State<PagedReader> {
           .toDouble();
       final height = (constraints.maxHeight - 80).clamp(1.0, double.infinity);
       final signature = Object.hash(
+        widget.textAlign,
         widget.displayRevision,
         widget.textRightInset,
         width,

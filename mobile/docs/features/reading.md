@@ -1,5 +1,13 @@
 # Readers and progress
 
+## Note text highlighting — 2026-11-03
+
+Saved note ranges display yellow text backgrounds alongside their existing
+tappable gutter icons in extracted scrolling, paged and guided readers. This
+supersedes the October 22 reference-only presentation; existing notes gain the
+mark without rewriting stored data. See [annotation behavior, contracts,
+validation and limits](annotations.md#note-range-highlighting-restored--2026-11-03).
+
 ## PDF listening formatting — 2026-11-02
 
 PDF audio now has a separate reflowed view: physical line wraps and line-end
@@ -8,6 +16,44 @@ source formatting. Existing notes, source quotations, code-point bounds and
 original files are unchanged. Existing saved PDFs benefit without reimport.
 Implementation, validation and heuristic limits: [audio](audio.md#pdf-speech-line-reflow--2026-11-02)
 and [decision 040](../decisions/040-pdf-speech-reflow.md).
+
+## Text alignment — 2026-11-03
+
+Behavior: **Text appearance → Text alignment**, shared by workspace Settings and
+Reader settings, offers Left, Center, Right and Justified with a live preview.
+Labels are localized in English, Italian, Catalan and Spanish. The choice applies
+across books and survives workspace reopen. Left remains the default. Saving
+uses the existing disabled-controls/error/rollback flow.
+
+Contracts/implementation: additive local SQLite metadata `reader_alignment` accepts
+`left|center|right|justify`; absent or unknown values fall back to `left`.
+`ReaderAppearance` carries the choice into scrolling, paged and guided extracted
+text, rich spans for links/highlights/search, annotation marker measurement,
+search navigation and pagination/guided measurement. Text uses the full passage
+width minus the existing annotation gutter. Alignment participates in layout
+invalidation; guided playback pauses on layout changes. Backups already include
+workspace metadata. No schema/API change, new dependency or transport is added;
+original bytes, source strings/hashes, stable UUIDs, Unicode code-point locators,
+notes and synchronized progress remain unchanged. See [decision 041](../decisions/041-mobile-text-alignment.md).
+
+Validation: SQLite reopen/corrupt-value/preservation checks, all four alignments
+reopening in all four modes with inline links and zero backend requests, preview
+and live/shared settings, failed-save rollback at 320 pixels with enlarged text,
+and existing pagination, guided reading, search and rendering regressions.
+
+Limitations: original PDF pages keep their layout, and one-word speed reading
+keeps its centered presentation. Justification follows Flutter paragraph layout,
+without added hyphenation; short/last lines may remain unexpanded. Page boundaries
+and approximate passage/fraction restoration follow existing reader behavior.
+Native Android/iOS visual, selection and accessibility acceptance requires device
+checks.
+
+Verification: 50 targeted appearance/pagination/guided/search/rendering tests and
+39 appearance/local-first/repository tests passed (appearance tests overlap).
+Static analysis of the eight changed Dart source/test files and `git diff --check`
+passed. Whole-project analysis reported unrelated errors in the separately changed
+`test/audio_startup_test.dart` (SpeechVoice constructor arguments); full-project
+analysis is therefore not claimed clean.
 
 ## Reader text appearance — 2026-10-28
 
@@ -303,3 +349,39 @@ The matching text takes precedence over a saved reading position and uses the
 same transient yellow spans as Find in text, without saving an annotation.
 See [general search](organization-search.md#general-search-opens-the-matching-text--2026-11-02)
 for contracts, token fallback, validation and limitations.
+
+## Follow the listening position — 2026-11-03
+
+The local audio player now enables follow on opening. Scrolling tracks measured
+sentence lines inside long passages; page mode opens the page at the spoken
+segment's mapped display offset, even within the current passage. Audio settings
+can disable follow or re-enable it to reveal the current segment immediately.
+Search and audio share text measurement; the search mark remains independent.
+Source code-point locators, originals, notes, highlights, UUIDs and storage/API
+contracts are preserved. Validation and sentence-level/device limitations are
+in [audio](audio.md#automatic-audio-follow--2026-11-03) and
+[decision 043](../decisions/043-audio-sentence-follow.md).
+
+## Visible audio waits — 2026-11-10
+
+The bottom audio player separates itself from the reader with a themed surface
+and top border. Voice discovery and playback preparation use a contrasting,
+animated status panel above the controls. It occupies footer space without
+covering text or blocking navigation and disappears after waiting. Source text,
+originals, annotations, Unicode code-point locators, UUIDs and saved reading/audio
+positions retain their existing contracts. See [audio behavior, implementation,
+validation and device limits](audio.md#prominent-nonmodal-audio-waits--2026-11-10).
+
+## Exclusive reading-mode selection — 2026-11-10
+
+Reader settings presents scrolling, page turning, speed and guided reading as a
+single radio group. Exactly one mode is selected; select another option to switch,
+or select Vertical scrolling to return to scrolling. The existing local
+`reader_mode` metadata values and position-transfer behavior are unchanged.
+Implementation uses Flutter RadioGroup/RadioListTile, retaining localized labels
+and mode icons. No API, schema, UUID, Unicode locator, source or annotation change,
+new dependency or transport is introduced; no new architectural decision is needed.
+
+Validation covers all four choices, local persistence, reader rendering and
+speed/guided navigation. Native accessibility and Android/iOS acceptance remain
+device checks.

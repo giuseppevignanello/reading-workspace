@@ -6,9 +6,20 @@ Android local `dictate({session, locale})` returns `{awaitsReady: true}` after
 queuing recognizer startup. Only the session-tagged `dictationReady` event marks
 capture ready; it may precede the method reply. Duplicate, completed and stale
 events cannot restart capture. A 45-second readiness wait expires with native
-cancellation. iOS/legacy null replies still mean capture has started. Existing
+cancellation. Current iOS also returns `{awaitsReady: true}` and emits readiness
+after appending its first nonempty input buffer (2026-11-10). Null replies retain
+legacy synchronous semantics. Existing
 transcript/final/error events, note storage and blocked backend contracts remain
 unchanged. See [decision 041](decisions/041-dictation-readiness.md).
+
+## Local voice failure lifecycle — 2026-11-03
+
+Downloaded startup publishes session/index-scoped playback_synthesis on failure
+before native Stop cleanup. Cleanup Stopped cannot erase that failure; terminal
+failed sessions ignore late events. Explicit retry uses a fresh session. Local
+model/first-WAV startup and native missing-WAV waits are bounded at 120 seconds;
+OS voice startup remains 15 seconds. Method/event shapes and persisted data are
+unchanged. See [decision 042](decisions/042-local-voice-startup-failures.md).
 
 ## Downloaded local voice assets — 2026-11-02
 

@@ -188,7 +188,7 @@ void main() {
       Future<void> mode(String label) async {
         await tester.tap(find.byTooltip('Reading settings'));
         await tester.pumpAndSettle();
-        final tile = find.widgetWithText(SwitchListTile, label);
+        final tile = find.widgetWithText(RadioListTile<String>, label);
         await tester.ensureVisible(tile);
         await tester.tap(tile);
         await tester.pumpAndSettle();

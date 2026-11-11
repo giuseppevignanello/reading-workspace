@@ -1,5 +1,48 @@
 # Mobile validation
 
+## Mac toolchain diagnosis — 2026-11-09
+
+`flutter analyze --no-pub` reported no issues. The complete
+`flutter test --no-pub --reporter compact` suite passed 328 tests, with four
+optional real-voice-archive checks skipped because `VOICE_PACK_EVAL_DIR` was not
+provided. `git diff --check` passed. This confirms the supplied log's analyzer
+and test results; dependency-update notices are not failures.
+
+Installed Google Android command-line tools revision 15859902 into the existing
+SDK after checking the archive SHA-256 against Homebrew's package metadata;
+installed CocoaPods 1.17.0 with Homebrew. A subsequent `flutter doctor -v`
+recognizes both. After the user reviewed and accepted the Android SDK licenses,
+another `flutter doctor -v` reported a healthy Android toolchain with all licenses
+accepted. Only the Xcode category still reports an issue: full Xcode is absent
+and iOS remains unavailable. No native
+build, signing or device acceptance was performed for this setup-only change.
+See [Mac setup](macos-setup.md). App behavior and API/data contracts are unchanged.
+
+## Piper startup failures — 2026-11-03
+
+The 55 focused tests passed:
+
+```sh
+flutter test --no-pub test/audio_startup_test.dart test/local_speech_test.dart test/downloaded_speech_test.dart test/local_speech_integration_test.dart
+flutter analyze --no-pub
+flutter build apk --debug --no-pub
+```
+
+Analysis reported no issues and the Android debug APK compiled. Swift syntax
+parsing (`swiftc -frontend -parse ios/Runner/LocalSpeech.swift`) and
+`git diff --check` passed. Existing workmanager Kotlin/Android SDK tool-version
+warnings remain. Regressions cover delayed local startup past 15 seconds,
+120-second local and 15-second OS deadlines, immediate error state during slow
+cleanup, synchronous native Stop, stale callbacks, retry, terminal native errors
+and model-loading failure through DownloadedSpeech/AudioCoordinator. Reader
+integration retains local positions/source hashes and blocked backend behavior.
+
+No Android device was connected in `adb devices`; no installation or audible
+playback was tested. This establishes the silent-error defect and deadline
+handling, not the original underlying synthesis error on the reported phone.
+No iOS build, background scheduling or device acceptance is claimed. See
+[decision 042](decisions/042-local-voice-startup-failures.md).
+
 ## Android browser sharing — 2026-11-02
 
 From `mobile/`:
@@ -162,3 +205,56 @@ This covers complete bytes, close-before-read, one retry for silent empty writes
 Run `flutter analyze --no-pub` and `flutter test --no-pub test/workspace_home_test.dart test/workspace_flow_test.dart test/external_source_test.dart test/note_editor_test.dart`. These cover Home in both themes at narrow width/large text, local navigation, collection creation/visibility after scrolling, notebook actions, note editing, retained local data and zero backend calls. The new destination headers and panels reuse Home's theme colors. Native visual/accessibility acceptance remains pending device checks.
 
 Verification: the four targeted suites passed all 37 tests; both additional destination-layout regressions passed at 360×800 logical pixels with 1.6× text scaling (light and dark). Those regressions navigate and scroll all four non-Home destinations, verify saved SQLite records and assert zero backend calls. `flutter analyze --no-pub` and `git diff --check` passed.
+
+## Prominent audio waits — 2026-11-10
+
+`test/local_speech_integration_test.dart` holds offline voice inventory pending,
+then exercises Play and native-confirmed Pause in EN/IT/CA/ES, light/dark themes,
+at 320×740 with 1.6× text. It checks animated/live status, a distinct bordered
+surface above controls, no rendering overflow and more than 400px of unobscured
+reading viewport. The rate control scales its label to available width while
+retaining its touch target. Audio follow and reader-control navigation tests use
+bounded frame pumping because voice discovery can now animate indefinitely in
+fixtures without native services. Existing session, error, source preservation
+and forbidden-backend tests remain authoritative. Real Android/iOS rendering,
+screen-reader announcements and actual speech startup are not device-verified.
+
+Verification: the complete `flutter test --no-pub` suite passed 336 tests with
+4 skipped; `flutter analyze --no-pub` reported no issues and `git diff --check`
+passed. These results include the eight new language/theme layout cases.
+
+## Reader interaction fixes — 2026-11-10
+
+All 46 tests passed in `reader_interaction_fixes_test.dart`,
+`workspace_flow_test.dart`, `reader_rendering_test.dart`, `speed_reader_test.dart`
+and `guided_reader_test.dart` using `flutter test --no-pub`. These cover exclusive
+radio-mode selection/persistence, outside note-menu dismissal with retained text
+and inside actions, and immediate draft editor navigation followed by a real
+SQLite save with one draft and zero backend calls. Existing rendering, source
+selection, navigation and local-only workspace regressions also pass. Targeted
+Flutter analysis of `lib/main.dart` and those five tests reported no issues;
+`git diff --check` passed. Native Android/iOS input and accessibility acceptance
+have not been verified. Existing concurrent edits were retained.
+
+## Text terminology, reference-only notes and dictation startup — 2026-11-10
+
+The 80 focused tests passed with:
+
+```sh
+flutter test --no-pub test/dictation_capture_readiness_test.dart test/text_terminology_test.dart test/app_language_test.dart test/local_speech_test.dart test/selection_notes_test.dart test/reader_rendering_test.dart test/guided_reader_test.dart test/workspace_flow_test.dart
+```
+
+Coverage includes all four plural labels, preserved interpolated authored content,
+no automatic note-range color in both themes/page-scroll readers, independent
+highlights and note navigation, readiness before/after acknowledgement, missing
+readiness timeout, stale/duplicate isolation, complete opening phrase forwarding,
+one haptic cue per readiness transition and nonfatal unsupported feedback.
+Existing SQLite/source/Unicode/blocked-backend regressions in that set passed.
+
+`flutter analyze --no-pub` reported no issues. Android offline
+`./gradlew :app:compileDebugKotlin --offline` succeeded (existing Gradle deprecation
+warnings); `swiftc -frontend -parse ios/Runner/LocalSpeech.swift` and
+`git diff --check` passed. No device was installed or microphone recognition
+measured. Swift parsing is not an iOS SDK build. Repeated cold/warm Android/iPhone
+capture must still verify the reported missing opening words after update; these
+checks validate the repaired startup paths, not OEM speech accuracy.

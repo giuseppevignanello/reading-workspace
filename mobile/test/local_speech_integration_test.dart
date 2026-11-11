@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/l10n/app_language.dart';
+import 'package:mobile/audio/speech_copy.dart';
 import 'package:http/testing.dart';
 import 'package:mobile/audio/native_speech.dart';
 import 'package:mobile/audio/dictation_language.dart';
@@ -20,6 +22,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 class _Speech implements SpeechTransport {
   final stream = StreamController<Map<String, dynamic>>.broadcast(sync: true);
   final calls = <(String, Map<String, dynamic>?)>[];
+  Completer<void>? voiceInventoryReady;
   String? voiceLocaleOverride;
   String? detectedLocale = 'en';
   List<Map<String, String>>? installedVoices;
@@ -32,6 +35,7 @@ class _Speech implements SpeechTransport {
     if (method == 'detectLanguage') return detectedLocale;
     if (method == 'dictationLanguages') return <String>[];
     if (method == 'voices') {
+      await voiceInventoryReady?.future;
       return installedVoices ??
           [
             {
@@ -86,6 +90,124 @@ void main() {
     await speech.stream.close();
     await store.db.close();
   });
+  for (final language in ['en', 'it', 'ca', 'es']) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'audio waits stay visible without covering reading: $language $brightness',
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 740);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          final previousLanguage = appLanguage.value;
+          appLanguage.value = language;
+          addTearDown(() => appLanguage.value = previousLanguage);
+          final copy = SpeechCopy(language);
+          final preferences = DictationLanguage(
+            read: () async => 'en-US',
+            write: (_) async {},
+          );
+          speech.voiceInventoryReady = Completer<void>();
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(
+                colorScheme: ColorScheme.fromSeed(
+                  seedColor: Colors.indigo,
+                  brightness: brightness,
+                ),
+              ),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(1.6)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: const SizedBox.expand(
+                  child: SingleChildScrollView(
+                    child: Text('Readable source text'),
+                  ),
+                ),
+                bottomNavigationBar: SpeechPlayer(
+                  repo: repo,
+                  document: doc,
+                  passages: (doc['passages'] as List)
+                      .cast<Map<String, dynamic>>(),
+                  preferences: preferences,
+                  transport: speech,
+                  display: (p) => ReaderText(p['text']),
+                  onClose: () {},
+                  onFollow: (_) {},
+                  onSpoken: (_) {},
+                ),
+              ),
+            ),
+          );
+          for (
+            var i = 0;
+            i < 100 && !speech.calls.any((c) => c.$1 == 'voices');
+            i++
+          ) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+            await tester.pump();
+          }
+          expect(speech.calls.any((c) => c.$1 == 'voices'), isTrue);
+          final banner = find.byKey(const ValueKey('audio-waiting-status'));
+          void checkWaiting(String message) {
+            expect(find.text(message), findsOneWidget);
+            expect(find.byType(CircularProgressIndicator), findsOneWidget);
+            final reading = tester.getRect(find.byType(SingleChildScrollView));
+            final status = tester.getRect(banner);
+            expect(reading.height, greaterThan(400));
+            expect(reading.bottom, lessThanOrEqualTo(status.top));
+            expect(
+              status.bottom,
+              lessThanOrEqualTo(
+                tester.getTopLeft(find.byTooltip(copy.text('stop'))).dy,
+              ),
+            );
+            final decoration =
+                tester.widget<Container>(banner).decoration! as BoxDecoration;
+            final theme = Theme.of(tester.element(banner));
+            expect(decoration.color, theme.colorScheme.primaryContainer);
+            expect(decoration.color, isNot(theme.scaffoldBackgroundColor));
+            expect(
+              find.ancestor(
+                of: banner,
+                matching: find.byWidgetPredicate(
+                  (w) => w is Semantics && w.properties.liveRegion == true,
+                ),
+              ),
+              findsOneWidget,
+            );
+            expect(tester.takeException(), isNull);
+          }
+
+          checkWaiting(copy.text('loading'));
+          await tester.pump(const Duration(seconds: 2));
+          checkWaiting(copy.text('loading'));
+          speech.voiceInventoryReady!.complete();
+          await settlePlayer(tester);
+          expect(banner, findsNothing);
+          await tester.tap(find.byTooltip(copy.text('play')));
+          await tester.pump();
+          checkWaiting(copy.text('preparing_voice'));
+          await tester.tap(find.byTooltip(copy.text('pause')));
+          final session = speech.calls
+              .lastWhere((c) => c.$1 == 'listen')
+              .$2!['session'];
+          speech.stream.add({'type': 'paused', 'session': session, 'index': 0});
+          await settlePlayer(tester);
+          expect(banner, findsNothing);
+          expect(find.text('Readable source text'), findsOneWidget);
+          await tester.pumpWidget(const SizedBox());
+          preferences.dispose();
+        },
+      );
+    }
+  }
+
   testWidgets(
     'preparation remains visible until playback, pause, failure or stop',
     (tester) async {
@@ -93,6 +215,7 @@ void main() {
         read: () async => 'en-US',
         write: (_) async {},
       );
+      final followed = <int>[];
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -104,7 +227,7 @@ void main() {
               transport: speech,
               display: (p) => ReaderText(p['text']),
               onClose: () {},
-              onFollow: (_) {},
+              onFollow: (chunk) => followed.add(chunk.source.start),
               onSpoken: (_) {},
             ),
           ),
@@ -136,7 +259,8 @@ void main() {
       speech.stream.add({'type': 'playing', 'session': 'old', 'index': 0});
       await tester.pump();
       expect(message, findsOneWidget);
-      for (final type in ['playing', 'paused', 'error', 'completed']) {
+      expect(followed, isEmpty);
+      for (final type in ['playing', 'paused', 'completed', 'error']) {
         speech.stream.add({'type': 'preparing', 'session': token, 'index': 1});
         await tester.pump();
         expect(message, findsOneWidget);
@@ -145,8 +269,28 @@ void main() {
         expect(message, findsNothing);
         expect(find.byType(CircularProgressIndicator), findsNothing);
       }
-      speech.stream.add({'type': 'preparing', 'session': token, 'index': 1});
+      final state = tester.state<SpeechPlayerState>(find.byType(SpeechPlayer));
+      expect(followed, [state.audio!.chunks[1].source.start]);
+      await tester.tap(find.byTooltip('Play'));
       await tester.pump();
+      final newToken = speech.calls
+          .lastWhere((c) => c.$1 == 'listen')
+          .$2!['session'];
+      final toggle = state
+          .settings(state.context)
+          .whereType<SwitchListTile>()
+          .single;
+      toggle.onChanged!(false);
+      speech.stream.add({'type': 'playing', 'session': newToken, 'index': 0});
+      await tester.pump();
+      expect(followed, hasLength(1));
+      // Re-enabling follow immediately reveals the active sentence.
+      state
+          .settings(state.context)
+          .whereType<SwitchListTile>()
+          .single
+          .onChanged!(true);
+      expect(followed.last, state.audio!.chunks[0].source.start);
       await tester.tap(find.byTooltip('Stop'));
       await settlePlayer(tester);
       expect(message, findsNothing);

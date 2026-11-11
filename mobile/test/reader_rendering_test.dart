@@ -229,7 +229,9 @@ void main() {
       expect(shown(), isNot(contains('Page 1 of 4')));
       await tester.tap(find.byTooltip('Reading settings'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(SwitchListTile, 'Page turning'));
+      await tester.tap(
+        find.widgetWithText(RadioListTile<String>, 'Page turning'),
+      );
       await tester.pumpAndSettle();
       expect(shown(), isNot(contains('Running title')));
       expect(shown(), isNot(contains('Page 1 of 4')));
@@ -301,7 +303,9 @@ void main() {
       expect(find.byType(ScrollablePositionedList), findsOneWidget);
       await tester.tap(find.byTooltip('Reading settings'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(SwitchListTile, 'Page turning'));
+      await tester.tap(
+        find.widgetWithText(RadioListTile<String>, 'Page turning'),
+      );
       await tester.pumpAndSettle();
       expect(store.metadata['reader_mode'], 'pages');
       expect(find.byType(PageView), findsOneWidget);
@@ -379,7 +383,9 @@ void main() {
       expect(find.text('Page 2'), findsOneWidget);
       await tester.tap(find.byTooltip('Reading settings'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(SwitchListTile, 'Page turning'));
+      await tester.tap(
+        find.widgetWithText(RadioListTile<String>, 'Vertical scrolling'),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(ScrollablePositionedList), findsOneWidget);
       expect(

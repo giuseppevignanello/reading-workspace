@@ -1,5 +1,14 @@
 // Bundled interface copy. Values are Italian, Catalan, Spanish; keys are English.
 const messages = <String, List<String>>{
+  'Justified': ['Giustificato', 'Justificat', 'Justificado'],
+  'Right': ['Destra', 'Dreta', 'Derecha'],
+  'Center': ['Centro', 'Centre', 'Centro'],
+  'Left': ['Sinistra', 'Esquerra', 'Izquierda'],
+  'Text alignment': [
+    'Allineamento del testo',
+    'Alineació del text',
+    'Alineación del texto',
+  ],
   'Preparing the voice… Playback will start shortly.': [
     'Preparazione della voce… La lettura inizierà tra poco.',
     'Preparant la veu… La lectura començarà aviat.',
@@ -173,9 +182,9 @@ const messages = <String, List<String>>{
         "Se eliminarán la fuente y su cuaderno de notas. Las copias históricas ya adjuntas a documentos seguirán disponibles. Esta acción no se puede deshacer.",
       ],
   "External sources cannot have passage anchors.": [
-    "Le fonti senza file non possono avere ancoraggi a un passaggio.",
-    "Les fonts sense fitxer no poden tenir ancoratges a un passatge.",
-    "Las fuentes sin archivo no pueden tener anclajes a un pasaje.",
+    "I testi senza file non possono avere ancoraggi a un passaggio.",
+    "Els textos sense fitxer no poden tenir ancoratges a un passatge.",
+    "Los textos sin archivo no pueden tener anclajes a un pasaje.",
   ],
   "Source location is too long.": [
     "Il riferimento alla pagina o al capitolo è troppo lungo.",
@@ -219,9 +228,9 @@ const messages = <String, List<String>>{
     "Página o capítulo (opcional)",
   ],
   "Capture an idea, then add it to a document alongside your other sources.": [
-    "Annota un’idea, poi aggiungila a un documento insieme alle altre fonti.",
-    "Anota una idea i afegeix-la a un document amb les altres fonts.",
-    "Anota una idea y añádela a un documento junto a las otras fuentes.",
+    "Annota un’idea, poi aggiungila a un documento insieme agli altri testi.",
+    "Anota una idea i afegeix-la a un document amb els altres textos.",
+    "Anota una idea y añádela a un documento junto a los otros textos.",
   ],
   "Source without a file": [
     "Fonte senza file",
@@ -302,9 +311,9 @@ const messages = <String, List<String>>{
     "Eliminar documento",
   ],
   "Source notebooks": [
-    "Quaderni delle fonti",
-    "Quaderns de les fonts",
-    "Cuadernos de fuentes",
+    "Quaderni dei testi",
+    "Quaderns dels textos",
+    "Cuadernos de textos",
   ],
   "Select a passage in a source to add a note.": [
     "Seleziona un passaggio in una fonte per aggiungere una nota.",
@@ -314,14 +323,14 @@ const messages = <String, List<String>>{
   "{v0} — notes": ["{v0} — note", "{v0} — notes", "{v0} — notas"],
   "Existing note": ["Nota esistente", "Nota existent", "Nota existente"],
   "Search downloaded sources and notes": [
-    "Cerca nelle fonti scaricate e nelle note",
-    "Cerca a les fonts baixades i les notes",
-    "Buscar en fuentes descargadas y notas",
+    "Cerca nei testi scaricati e nelle note",
+    "Cerca als textos baixats i les notes",
+    "Buscar en textos descargados y notas",
   ],
   "All saved sources": [
-    "Tutte le fonti salvate",
-    "Totes les fonts desades",
-    "Todas las fuentes guardadas",
+    "Tutti i testi salvati",
+    "Tots els textos desats",
+    "Todos los textos guardados",
   ],
   "New": ["Nuova", "Nova", "Nueva"],
   "Upload Document": [
@@ -659,9 +668,9 @@ const messages = <String, List<String>>{
       ],
   "This deletes this writing document and its attachments. Source notes and other documents remain available. This cannot be undone.":
       [
-        "Elimina questo documento e i suoi allegati. Le note delle fonti e gli altri documenti restano disponibili. L’operazione non è annullabile.",
-        "Elimina aquest document i els seus adjunts. Les notes de les fonts i els altres documents continuen disponibles. No es pot desfer.",
-        "Elimina este documento y sus adjuntos. Las notas de las fuentes y los demás documentos siguen disponibles. No se puede deshacer.",
+        "Elimina questo documento e i suoi allegati. Le note dei testi e gli altri documenti restano disponibili. L’operazione non è annullabile.",
+        "Elimina aquest document i els seus adjunts. Les notes dels textos i els altres documents continuen disponibles. No es pot desfer.",
+        "Elimina este documento y sus adjuntos. Las notas de los textos y los demás documentos siguen disponibles. No se puede deshacer.",
       ],
   "Delete": ["Elimina", "Elimina", "Eliminar"],
   "Open note": ["Apri nota", "Obre la nota", "Abrir nota"],
@@ -1165,7 +1174,7 @@ const messages = <String, List<String>>{
   "Failed": ["Non riuscito", "Ha fallat", "Fallido"],
   "Unsupported": ["Non supportato", "No admès", "No compatible"],
   "Partial": ["Parziale", "Parcial", "Parcial"],
-  "Sources": ["Fonti", "Fonts", "Fuentes"],
+  "Sources": ["Testi", "Textos", "Textos"],
   "Notes": ["Note", "Notes", "Notas"],
   "Highlights": ["Evidenziazioni", "Ressaltats", "Resaltados"],
   "Tags": ["Tag", "Etiquetes", "Etiquetas"],
@@ -1777,4 +1786,18 @@ const messages = <String, List<String>>{
     "El document exportat és buit",
     "El documento exportado está vacío",
   ],
+};
+
+/// English presentation overrides retain stable literal lookup keys.
+const englishMessages = <String, String>{
+  'Sources': 'Texts',
+  'Source notebooks': 'Text notebooks',
+  'Search downloaded sources and notes': 'Search downloaded texts and notes',
+  'All saved sources': 'All saved texts',
+  'External sources cannot have passage anchors.':
+      'Texts without files cannot have passage anchors.',
+  'Capture an idea, then add it to a document alongside your other sources.':
+      'Capture an idea, then add it to a document alongside your other texts.',
+  'This deletes this writing document and its attachments. Source notes and other documents remain available. This cannot be undone.':
+      'This deletes this writing document and its attachments. Notes from texts and other documents remain available. This cannot be undone.',
 };

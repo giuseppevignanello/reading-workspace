@@ -14,7 +14,9 @@ String translate(
     'es' => 2,
     _ => -1,
   };
-  final template = index < 0 ? message : messages[message]?[index] ?? message;
+  final template = index < 0
+      ? englishMessages[message] ?? message
+      : messages[message]?[index] ?? message;
   // One pass prevents inserted user content from being treated as a placeholder.
   return template.replaceAllMapped(RegExp(r'\{v(\d+)\}'), (match) {
     final i = int.parse(match[1]!);
