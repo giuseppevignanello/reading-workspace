@@ -3,7 +3,8 @@
 ## iOS share extension API safety — 2026-11-11
 
 The embedded `ShareExtension` target is compiled with Apple's extension-safe
-API requirement in Debug, Profile and Release. It alone links the
+API requirement and an explicit `PRODUCT_NAME` in Debug, Profile and Release.
+It alone links the
 `receive-sharing-intent` Swift package used to receive text and web-URL shares;
 the main Runner target and generated Flutter plugin package keep their normal
 application settings. The project has no CocoaPods `Podfile` or Pods workspace,
