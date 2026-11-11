@@ -1,5 +1,20 @@
 # Capture and extraction
 
+## iOS share extension API safety — 2026-11-11
+
+The embedded `ShareExtension` target is compiled with Apple's extension-safe
+API requirement in Debug, Profile and Release. It alone links the
+`receive-sharing-intent` Swift package used to receive text and web-URL shares;
+the main Runner target and generated Flutter plugin package keep their normal
+application settings. The project has no CocoaPods `Podfile` or Pods workspace,
+so no post-install override is required or used. See [decision 046](../decisions/046-ios-share-extension-api-safety.md).
+
+The share extension remains limited to app-group handoff of supported shares;
+source persistence, URL validation, local SQLite storage, stable UUIDs and
+annotations are unchanged. Xcode/Codemagic device builds and a signed
+share-sheet test remain required to validate the package's extension-safe API
+use and OS delivery.
+
 ## Android browser share reception — 2026-11-02
 
 Chrome/browser single-link shares are normalized before native plugin delivery,
