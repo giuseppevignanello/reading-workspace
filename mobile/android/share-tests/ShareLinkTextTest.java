@@ -1,4 +1,4 @@
-import com.readingworkspace.mobile.ShareLinkText;
+import com.quolivra.app.ShareLinkText;
 import java.util.Arrays;
 
 public final class ShareLinkTextTest {

@@ -11,7 +11,7 @@ runner.build_configurations.each do |config|
  config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']='15.0'
 end
 extension.build_configurations.each do |config|
- config.build_settings.merge!({'PRODUCT_NAME'=>'$(TARGET_NAME)','PRODUCT_BUNDLE_IDENTIFIER'=>'com.readingworkspace.mobile.ShareExtension','INFOPLIST_FILE'=>'ShareExtension/Info.plist','CODE_SIGN_ENTITLEMENTS'=>'ShareExtension/ShareExtension.entitlements','SWIFT_VERSION'=>'5.0','SKIP_INSTALL'=>'YES','APPLICATION_EXTENSION_API_ONLY'=>'YES','CODE_SIGN_STYLE'=>'Automatic','IPHONEOS_DEPLOYMENT_TARGET'=>'15.0','MARKETING_VERSION'=>'1.0.0','CURRENT_PROJECT_VERSION'=>'1','CUSTOM_GROUP_ID'=>'group.com.readingworkspace.mobile'})
+ config.build_settings.merge!({'PRODUCT_NAME'=>'$(TARGET_NAME)','PRODUCT_BUNDLE_IDENTIFIER'=>'com.quolivra.app.ShareExtension','INFOPLIST_FILE'=>'ShareExtension/Info.plist','CODE_SIGN_ENTITLEMENTS'=>'ShareExtension/ShareExtension.entitlements','SWIFT_VERSION'=>'5.0','SKIP_INSTALL'=>'YES','APPLICATION_EXTENSION_API_ONLY'=>'YES','CODE_SIGN_STYLE'=>'Automatic','IPHONEOS_DEPLOYMENT_TARGET'=>'15.0','MARKETING_VERSION'=>'1.0.0','CURRENT_PROJECT_VERSION'=>'1','CUSTOM_GROUP_ID'=>'group.com.quolivra.app'})
 end
 runner.add_dependency(extension) unless runner.dependencies.any?{|d|d.target==extension}
 phase=runner.copy_files_build_phases.find{|p|p.name=='Embed App Extensions'} || runner.new_copy_files_build_phase('Embed App Extensions');phase.dst_subfolder_spec='13'

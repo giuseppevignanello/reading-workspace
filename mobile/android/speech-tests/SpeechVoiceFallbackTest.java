@@ -1,5 +1,5 @@
-import com.readingworkspace.mobile.SpeechVoiceFallback;
-import com.readingworkspace.mobile.SpeechVoiceFallback.Candidate;
+import com.quolivra.app.SpeechVoiceFallback;
+import com.quolivra.app.SpeechVoiceFallback.Candidate;
 import java.util.List;
 import java.util.Objects;
 

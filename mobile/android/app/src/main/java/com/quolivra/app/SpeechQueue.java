@@ -1,4 +1,4 @@
-package com.readingworkspace.mobile;
+package com.quolivra.app;
 
 /** Preserve the asynchronous loadVoice item queued by Android setVoice. */
 public final class SpeechQueue {

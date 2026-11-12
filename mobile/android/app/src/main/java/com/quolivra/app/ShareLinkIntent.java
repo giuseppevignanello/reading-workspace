@@ -1,4 +1,4 @@
-package com.readingworkspace.mobile;
+package com.quolivra.app;
 
 import android.content.ClipData;
 import android.content.Intent;

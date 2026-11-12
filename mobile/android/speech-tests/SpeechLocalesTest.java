@@ -1,4 +1,4 @@
-import com.readingworkspace.mobile.SpeechLocales;
+import com.quolivra.app.SpeechLocales;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.List;

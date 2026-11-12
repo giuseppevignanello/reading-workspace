@@ -1,4 +1,4 @@
-import com.readingworkspace.mobile.SpeechQueue;
+import com.quolivra.app.SpeechQueue;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;

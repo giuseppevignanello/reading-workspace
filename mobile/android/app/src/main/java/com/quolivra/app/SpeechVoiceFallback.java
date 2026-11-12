@@ -1,4 +1,4 @@
-package com.readingworkspace.mobile;
+package com.quolivra.app;
 
 import java.util.ArrayList;
 import java.util.Comparator;

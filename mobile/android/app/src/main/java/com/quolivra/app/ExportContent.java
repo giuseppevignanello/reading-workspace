@@ -1,4 +1,4 @@
-package com.readingworkspace.mobile;
+package com.quolivra.app;
 
 import java.io.IOException;
 import java.io.InputStream;

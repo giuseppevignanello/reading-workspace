@@ -48,7 +48,7 @@ No iOS build, background scheduling or device acceptance is claimed. See
 From `mobile/`:
 
 ```sh
-javac -d /tmp/reading-share-tests android/app/src/main/java/com/readingworkspace/mobile/ShareLinkText.java android/share-tests/ShareLinkTextTest.java
+javac -d /tmp/reading-share-tests android/app/src/main/java/com/quolivra/app/ShareLinkText.java android/share-tests/ShareLinkTextTest.java
 java -cp /tmp/reading-share-tests ShareLinkTextTest
 flutter test --no-pub test/workspace_flow_test.dart test/device_preferences_test.dart test/capture_flow_test.dart
 flutter analyze --no-pub
@@ -193,7 +193,7 @@ Verification: `flutter analyze --no-pub` reported no issues; `flutter test --no-
 From `mobile/`, run the isolated provider-stream regression without Android services:
 
 ```sh
-javac -d /tmp/reading-export-tests android/app/src/main/java/com/readingworkspace/mobile/ExportContent.java android/export-tests/ExportContentTest.java
+javac -d /tmp/reading-export-tests android/app/src/main/java/com/quolivra/app/ExportContent.java android/export-tests/ExportContentTest.java
 java -cp /tmp/reading-export-tests ExportContentTest
 flutter test test/save_document_export_test.dart test/document_export_test.dart test/document_export_dialog_test.dart
 ```

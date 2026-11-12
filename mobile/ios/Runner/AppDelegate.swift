@@ -13,7 +13,7 @@ import workmanager_apple
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
     }
-    WorkmanagerPlugin.registerPeriodicTask(withIdentifier: "com.readingworkspace.mobile.sync", earliestBeginInSeconds: 15 * 60)
+    WorkmanagerPlugin.registerPeriodicTask(withIdentifier: "com.quolivra.app.sync", earliestBeginInSeconds: 15 * 60)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

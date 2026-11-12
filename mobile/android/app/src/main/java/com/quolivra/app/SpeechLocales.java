@@ -1,4 +1,4 @@
-package com.readingworkspace.mobile;
+package com.quolivra.app;
 
 import java.util.Locale;
 import java.util.MissingResourceException;
