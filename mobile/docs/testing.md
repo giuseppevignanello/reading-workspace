@@ -1,5 +1,24 @@
 # Mobile validation
 
+## iOS Workmanager compile compatibility — 2026-11-13
+
+Confirmed the installed `workmanager_apple` 0.9.11 native signature accepts
+`earliestBeginInSeconds: NSNumber?`. A temporary Foundation-only Swift probe
+using that signature and the actual AppDelegate call reproduced the reported
+`Int`/`NSNumber` compiler error before the fix and passed `swiftc -typecheck`
+with `NSNumber(value: 15 * 60)`. This checks argument compatibility, not the
+complete Flutter/iOS linkage. `swiftc -frontend -parse
+ios/Runner/AppDelegate.swift` also passed.
+
+`flutter test --no-pub test/local_first_test.dart --reporter compact` passed
+all 15 tests, covering local data/UUID preservation, blocked backend transport
+and subscription/migration denial. `git diff --check` passed. No behavior,
+API/data contract or architecture change was introduced.
+
+Full Xcode is unavailable locally (`xcodebuild -version` reports only Command
+Line Tools). Rerun the signed IPA archive on Codemagic; no successful iOS
+archive, device execution or store acceptance is claimed here.
+
 ## Mac toolchain diagnosis — 2026-11-09
 
 `flutter analyze --no-pub` reported no issues. The complete
