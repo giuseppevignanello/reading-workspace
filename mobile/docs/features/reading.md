@@ -1,5 +1,14 @@
 # Readers and progress
 
+## Selection header shortcuts — 2026-11-14
+
+Selecting extracted text temporarily replaces Export, Listen and Reading settings
+with highlighter, written-note and microphone icons. The existing selection menu
+remains available. Actions share the existing local annotation flows and exact
+Unicode source references; no data/API contract changes. See [behavior,
+implementation, validation and platform limits](annotations.md#selection-actions-in-the-reader-header--2026-11-14).
+
+
 ## Note text highlighting — 2026-11-03
 
 Saved note ranges display yellow text backgrounds alongside their existing

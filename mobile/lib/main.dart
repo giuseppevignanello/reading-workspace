@@ -33,6 +33,7 @@ import 'audio/dictation_language.dart';
 import 'audio/dictation_language_setting.dart';
 import 'data/app_appearance.dart';
 import 'data/share_inbox.dart';
+import 'data/android_share_receiver.dart';
 import 'data/store.dart';
 import 'data/local_backup.dart';
 import 'data/save_document_export.dart';
@@ -165,6 +166,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       collections = [],
       searchResults = [];
   StreamSubscription<List<SharedMediaFile>>? sharing;
+  AndroidShareReceiver? androidSharing;
   Timer? timer;
   final shareInbox = ShareInbox(
     read: () => secure.read(key: 'pending_share_queue'),
@@ -179,32 +181,50 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    sharing = ReceiveSharingIntent.instance.getMediaStream().listen(
-      receive,
-      onError: (e) => mounted
-          ? setState(
-              () => error = tr(context, "Could not receive the shared link."),
-            )
-          : null,
-    );
-    initialShares = ReceiveSharingIntent.instance
-        .getInitialMedia()
-        .then((files) async {
-          if (await receive(files)) {
-            await ReceiveSharingIntent.instance.reset();
-          }
-        })
-        .catchError((Object e) {
+    if (Platform.isAndroid) {
+      androidSharing = AndroidShareReceiver(
+        receive: (text) =>
+            receive([SharedMediaFile(path: text, type: SharedMediaType.text)]),
+        onError: (_) {
           if (mounted) {
-            setState(
-              () => error = tr(
-                context,
-                "Could not receive initial share: {v0}",
-                [errorText(context, e)],
-              ),
-            );
+            final message = tr(context, "Could not receive the shared link.");
+            setState(() => error = message);
+            if (workspaceReady) {
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text(message)));
+            }
           }
-        });
+        },
+      );
+      initialShares = androidSharing!.start();
+    } else {
+      sharing = ReceiveSharingIntent.instance.getMediaStream().listen(
+        receive,
+        onError: (e) => mounted
+            ? setState(
+                () => error = tr(context, "Could not receive the shared link."),
+              )
+            : null,
+      );
+      initialShares = ReceiveSharingIntent.instance
+          .getInitialMedia()
+          .then((files) async {
+            if (await receive(files)) {
+              await ReceiveSharingIntent.instance.reset();
+            }
+          })
+          .catchError((Object e) {
+            if (mounted) {
+              setState(
+                () => error = tr(
+                  context,
+                  "Could not receive initial share: {v0}",
+                  [errorText(context, e)],
+                ),
+              );
+            }
+          });
+    }
     restore();
   }
 
@@ -212,6 +232,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   void dispose() {
     timer?.cancel();
     sharing?.cancel();
+    androidSharing?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     api.client.close();
     super.dispose();
@@ -219,7 +240,10 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && repo != null) sync();
+    if (state == AppLifecycleState.resumed) {
+      unawaited(androidSharing?.drain());
+      if (repo != null) sync();
+    }
   }
 
   Future<void> restore() async {
@@ -316,11 +340,14 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       return true;
     } catch (e) {
       if (mounted) {
-        setState(
-          () => error = tr(context, "Could not retain shared link: {v0}", [
-            errorText(context, e),
-          ]),
-        );
+        final message = tr(context, "Could not retain shared link: {v0}", [
+          errorText(context, e),
+        ]);
+        setState(() => error = message);
+        if (workspaceReady) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
+        }
       }
       return false;
     }
@@ -2344,22 +2371,20 @@ class _SourceReaderState extends State<SourceReader>
       display.text.substring(start, end),
       onSelectionChanged: (selection, cause) {
         if (guidedMode && cause != null) pauseVisualReading();
-        if (!selection.isValid || selection.isCollapsed) {
-          selectedQuote = null;
-          selectedLocator = null;
-          return;
-        }
-        final range = display.selection(
-          start + selection.start,
-          start + selection.end,
-        );
-        if (range == null) return;
-        selectedQuote = range.quote;
-        selectedLocator = {
-          'passage_id': id,
-          'start': range.start,
-          'end': range.end,
-        };
+        final range = !selection.isValid || selection.isCollapsed
+            ? null
+            : display.selection(start + selection.start, start + selection.end);
+        setState(() {
+          selectedQuote = range?.quote;
+          selectedLocator = range == null
+              ? null
+              : {
+                  'passage_id': id,
+                  'start': range.start,
+                  'end': range.end,
+                  'content_hash': doc['content_hash'],
+                };
+        });
       },
       style: readerPassageStyle(p),
       contextMenuBuilder: (context, state) {
@@ -2369,15 +2394,6 @@ class _SourceReaderState extends State<SourceReader>
           start + selection.start,
           start + selection.end,
         );
-        final startOffset = range?.start ?? -1;
-        final endOffset = range?.end ?? -1;
-        final alreadyHighlighted = highlights.any(
-          (h) =>
-              h['locator_json']['passage_id'] == id &&
-              h['locator_json']['start'] == startOffset &&
-              h['locator_json']['end'] == endOffset,
-        );
-
         return AdaptiveTextSelectionToolbar.buttonItems(
           anchors: state.contextMenuAnchors,
           buttonItems: [
@@ -2395,64 +2411,13 @@ class _SourceReaderState extends State<SourceReader>
                 });
               },
             ),
-            ContextMenuButtonItem(
-              label: SpeechCopy().text('speak_note'),
-              onPressed: () {
-                if (range == null) return;
-                ContextMenuController.removeAny();
-                speakNote(
-                  quote: range.quote,
-                  locator: {
-                    'passage_id': id,
-                    'start': range.start,
-                    'end': range.end,
-                    'content_hash': doc['content_hash'],
-                  },
-                );
-              },
-            ),
-            ContextMenuButtonItem(
-              label: tr(context, "Add note"),
-              onPressed: () {
-                final selection = state.textEditingValue.selection;
-                if (selection.isCollapsed) return;
-                final range = display.selection(
-                  start + selection.start,
-                  start + selection.end,
-                );
-                if (range == null) return;
-                ContextMenuController.removeAny();
-                passageNote(range.quote, {
-                  'passage_id': id,
-                  'start': range.start,
-                  'end': range.end,
-                  'content_hash': doc['content_hash'],
-                });
-              },
-            ),
-            ContextMenuButtonItem(
-              label: alreadyHighlighted
-                  ? tr(context, "Remove highlight")
-                  : tr(context, "Highlight"),
-              onPressed: () {
-                final selection = state.textEditingValue.selection;
-                if (selection.isCollapsed) return;
-                final range = display.selection(
-                  start + selection.start,
-                  start + selection.end,
-                );
-                if (range == null) return;
-                ContextMenuController.removeAny();
-                act(
-                  () => widget.repo.highlight(doc['id'], range.quote, {
-                    'passage_id': id,
-                    'start': range.start,
-                    'end': range.end,
-                    'content_hash': doc['content_hash'],
-                  }),
-                );
-              },
-            ),
+            if (range != null)
+              ...selectionAnnotationActions(range.quote, {
+                'passage_id': id,
+                'start': range.start,
+                'end': range.end,
+                'content_hash': doc['content_hash'],
+              }),
           ],
         );
       },
@@ -2478,6 +2443,46 @@ class _SourceReaderState extends State<SourceReader>
         ),
       ),
     );
+  }
+
+  // Both entry points freeze the exact source range before focus can move.
+  List<ContextMenuButtonItem> selectionAnnotationActions(
+    String quote,
+    Map<String, dynamic> locator,
+  ) {
+    final alreadyHighlighted = highlights.any(
+      (h) =>
+          h['locator_json']['passage_id'] == locator['passage_id'] &&
+          h['locator_json']['start'] == locator['start'] &&
+          h['locator_json']['end'] == locator['end'],
+    );
+    return [
+      ContextMenuButtonItem(
+        label: alreadyHighlighted
+            ? tr(context, "Remove highlight")
+            : tr(context, "Highlight"),
+        onPressed: () {
+          ContextMenuController.removeAny();
+          act(() => widget.repo.highlight(doc['id'], quote, locator));
+        },
+      ),
+      ContextMenuButtonItem(
+        label: tr(context, "Add note"),
+        onPressed: () {
+          ContextMenuController.removeAny();
+          passageNote(quote, locator);
+        },
+      ),
+      ContextMenuButtonItem(
+        label: SpeechCopy().text('speak_note'),
+        onPressed: capturingVoiceNote
+            ? null
+            : () {
+                ContextMenuController.removeAny();
+                speakNote(quote: quote, locator: locator);
+              },
+      ),
+    ];
   }
 
   Future<void> followSpeech(SpeechChunk chunk) async {
@@ -2882,6 +2887,13 @@ class _SourceReaderState extends State<SourceReader>
   );
 
   Widget buildReader(BuildContext context) {
+    final selectionActions = selectedQuote != null && selectedLocator != null
+        ? selectionAnnotationActions(
+            selectedQuote!,
+            Map<String, dynamic>.from(selectedLocator!),
+          )
+        : null;
+
     final notedPassages = notes
         .map(
           (n) =>
@@ -3046,33 +3058,48 @@ class _SourceReaderState extends State<SourceReader>
       appBar: AppBar(
         title: Text(doc['title'], maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
-          IconButton(
-            tooltip: tr(context, "Export document"),
-            icon: const Icon(Icons.file_download_outlined),
-            onPressed: () {
-              pauseVisualReading();
-              exportDocument(context, widget.repo, doc);
-            },
-          ),
-          IconButton(
-            tooltip: SpeechCopy().text('listen'),
-            icon: const Icon(Icons.headphones_outlined),
-            onPressed: () {
-              pauseVisualReading();
-              setState(() {
-                listening = !listening;
-                spokenChunk = null;
-                listeningPassage =
-                    selectedLocator?['passage_id'] ?? activePassage;
-                listeningOffset = selectedLocator?['start'];
-              });
-            },
-          ),
-          IconButton(
-            onPressed: readingSettings,
-            tooltip: tr(context, "Reading settings"),
-            icon: const Icon(Icons.settings_outlined),
-          ),
+          if (selectionActions != null)
+            for (var i = 0; i < selectionActions.length; i++)
+              IconButton(
+                tooltip: selectionActions[i].label,
+                icon: Icon(
+                  [
+                    Icons.highlight_outlined,
+                    Icons.edit_note_outlined,
+                    Icons.mic_none_outlined,
+                  ][i],
+                ),
+                onPressed: selectionActions[i].onPressed,
+              ),
+          if (selectionActions == null) ...[
+            IconButton(
+              tooltip: tr(context, "Export document"),
+              icon: const Icon(Icons.file_download_outlined),
+              onPressed: () {
+                pauseVisualReading();
+                exportDocument(context, widget.repo, doc);
+              },
+            ),
+            IconButton(
+              tooltip: SpeechCopy().text('listen'),
+              icon: const Icon(Icons.headphones_outlined),
+              onPressed: () {
+                pauseVisualReading();
+                setState(() {
+                  listening = !listening;
+                  spokenChunk = null;
+                  listeningPassage =
+                      selectedLocator?['passage_id'] ?? activePassage;
+                  listeningOffset = selectedLocator?['start'];
+                });
+              },
+            ),
+            IconButton(
+              onPressed: readingSettings,
+              tooltip: tr(context, "Reading settings"),
+              icon: const Icon(Icons.settings_outlined),
+            ),
+          ],
         ],
       ),
       body: guidedMode

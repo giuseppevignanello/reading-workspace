@@ -12,7 +12,9 @@ to browse freely. See [audio follow behavior and limits](docs/features/audio.md#
 Android browser sharing accepts plain/formatted text, HTML anchor destinations,
 ClipData links and text-based multiple-share intents, preserving the article URL
 when a preview image accompanies it. Unsupported shared content shows a message.
-See [capture behavior and verification limits](docs/features/capture.md#android-share-format-coverage--2026-11-14).
+Android receives shares through a dedicated native entry point and persists them
+before opening Flutter; startup/resume recovers deliveries without relying on a
+live plugin listener. See [capture behavior and verification limits](docs/features/capture.md#durable-android-share-receipt--2026-11-14).
 
 Voice notes now distinguish microphone preparation from **Listening**. Wait for
 **Listening** before speaking; Android startup is asynchronous. See

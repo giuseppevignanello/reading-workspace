@@ -1,5 +1,46 @@
 # Capture and extraction
 
+## Durable Android share receipt — 2026-11-14
+
+The Android Sharesheet now targets a dedicated `ShareActivity`. It normalizes
+the supported textual payload and commits a local receipt before opening or
+resuming the main application. Flutter reads these receipts at startup, on
+notification and on resume; receipt does not depend on a live event listener.
+After the existing durable Dart inbox accepts a link, the native receipt is
+acknowledged by its delivery ID. SQLite source capture still precedes removal
+from the Dart inbox. Retries reuse an existing source and preserve annotations.
+The internal `com.quolivra.app/share_inbox` MethodChannel exposes `pending`
+(receipt maps), `acknowledge` (`{id}`), and native-to-Dart `changed` notifications;
+notifications carry no source content and are never the sole receipt record.
+Incoming links take priority over reader restoration; saving returns to Home
+and confirms that the link is saved before waiting for website extraction.
+
+This replaces Android's plugin-only delivery path. The installed plugin retains
+warm events only in memory: an event received before stream subscription is not
+returned by `getInitialMedia`. The preceding format corrections did not address
+that timing gap. iOS continues to use its existing extension/plugin path. Explicit
+old MainActivity share targets are retained as a compatibility entry point.
+
+Native storage is app-private SharedPreferences containing JSON receipts
+`{id: UUID, text: String}`. Delivery is at least once, acknowledgements remove
+only the selected ID, and duplicate URL capture uses existing reuse rules. No
+native receipt is deleted before durable Dart acceptance. A native write error
+shows Retry/Cancel rather than reporting success. Unsupported shares reach the
+existing visible error path. The pre-Flutter Retry dialog follows Android's
+language (EN/IT/CA/ES), before the Flutter app-language override is available.
+The native pre-Flutter queue is device-local and
+is not added to workspace ZIPs; handed-off links keep the existing backup format.
+There is no new database schema, HTTP API, network permission or background
+transport. Installed identity, existing storage, originals, stable UUIDs and
+code-point locators are unchanged.
+
+The public [Instapaper Android guide](https://instapaper.zendesk.com/hc/en-us/articles/30080720739853-Instapaper-for-Android-Getting-started)
+is the interaction reference (Share → choose the app), not evidence of its
+private implementation. See [decision 048](../decisions/048-durable-android-share-receipt.md)
+and [validation](../testing.md#durable-android-share-receipt--2026-11-14).
+The user's exact phone/browser payload and signed-device acceptance remain
+unverified; native receipt and extraction success are separate outcomes.
+
 ## Android share format coverage — 2026-11-14
 
 Android now offers the app for `ACTION_SEND` and `ACTION_SEND_MULTIPLE` with

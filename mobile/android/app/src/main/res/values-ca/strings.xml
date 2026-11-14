@@ -1,0 +1,4 @@
+<resources>
+    <string name="share_receipt_failed">No s’ha pogut conservar l’enllaç compartit. Torna-ho a provar per desar-lo.</string>
+    <string name="share_retry">Torna-ho a provar</string>
+</resources>

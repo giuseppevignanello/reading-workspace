@@ -1,5 +1,54 @@
 # Mobile validation
 
+## Durable Android share receipt — 2026-11-14
+
+The new `android_share_receiver_test.dart` exercises receipts delivered before
+subscription, resume without a notification, failed durable writes, failed native
+acknowledgement with deduplication, a second arrival during draining and rejected
+receipt retention. The domain/inbox/preservation suites remain applicable:
+
+```sh
+flutter test --no-pub test/android_share_receiver_test.dart test/device_preferences_test.dart test/capture_flow_test.dart test/local_first_test.dart
+flutter test --no-pub test/workspace_flow_test.dart --name 'share|shared|incoming cold|pasted URL'
+flutter analyze --no-pub
+cd android
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --offline
+adb install -r ../build/app/outputs/apk/debug/app-debug.apk
+adb install -r ../build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -r -e package com.quolivra.app com.quolivra.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Use a disposable emulator. Activity tests add `example.com` source records and
+may attempt source extraction; they do not erase existing workspaces or establish
+website readability. Native queue unit cases use separate test preferences under
+the target UID, not the production receipt store. The real receiver tests now
+target ShareActivity, exercise cold/warm delivery and two rapid NEW_TASK shares,
+and invoke the Android system chooser with a package-scoped target. The chooser
+test accepts selection through accessibility or Android's automatic dispatch to
+its only candidate; this is not a test of Chrome's menu or a phone's OEM chooser.
+
+The rapid-share regression initially lost the second delivery with the receiver's
+standard launch mode, and still failed with only a new-intent callback/resume
+handoff. It passed after configuring singleTask. The existing plugin's transient
+listener gap is documented from installed native source, not a captured user
+intent. Test output must end in `OK`; adb exit status alone is insufficient.
+
+Final verification: all 13 native instrumentation cases passed on the Android
+37.2 ARM64 emulator, including the package-scoped system chooser, cold/warm
+ShareActivity-to-SQLite delivery and both rapid shares. All 32 receiver/domain
+tests and 6 workspace/share tests passed (38 Flutter tests total). Flutter
+analysis reported no issues, both debug APKs compiled, and `git diff --check`
+passed. These are targeted results, not a claim that the entire app suite passed.
+The debug application APK was copied to
+`build/app/outputs/flutter-apk/reading-workspace-share-inbox-2026-11-14-debug.apk`.
+It is a development artifact; updating an existing installation still requires
+its matching signing identity. Concurrent reader-selection edits were retained.
+
+Earlier format-only verification below applies to its dated implementation.
+The prior broader-suite teardown failures are recorded there and are not claimed
+fixed by this change. Native signed-device/iOS acceptance, the user's browser
+payload and actual article extraction remain separate checks.
+
 ## Android share format coverage — 2026-11-14
 
 Use a disposable Android emulator: the real Activity test adds distinct

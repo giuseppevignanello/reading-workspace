@@ -1,5 +1,40 @@
 # Notes, highlights, source notebooks, and writing documents
 
+## Selection actions in the reader header — 2026-11-14
+
+Behavior: selecting a nonempty extracted-text range replaces the reader's three
+general header actions with icon-only **Highlight / Remove highlight**, **Add note**
+and **Speak note**, in that order. The icons depict a highlighter, a writing note
+and a microphone, with existing localized tooltips/accessibility labels. Clearing
+the selection restores Export, Listen and Reading settings. Existing platform
+selection-menu actions remain available, including Copy and the annotation actions.
+This applies to scrolling, paged and guided reading on Android and iOS.
+
+Implementation/contracts: `SourceReader` rebuilds its header on selection changes.
+Both header and selection menu use `selectionAnnotationActions`, freezing the
+quotation and exact source locator before focus moves to an editor or microphone.
+Highlight retains its existing toggle; writing opens the same source-note drawer;
+speaking uses the same local capture/review/explicit-save flow. A second capture
+is disabled while voice capture is active. No API, SQLite schema, stable UUID,
+Unicode code-point locator, original-file or source-text changes; no network call
+or new dependency is introduced. See [decision 049](../decisions/049-reader-selection-header-actions.md).
+
+Validation: widget coverage uses Android/iOS platform variants across scrolling,
+paged and guided modes at 320-pixel width. It checks header replacement/restoration,
+highlight creation/removal, written/dictated note saves with exact Unicode source
+references, unchanged source text and zero backend requests. Existing selection-menu,
+reader-controls, interaction, pagination, guided and local-first regressions remain
+applicable. Native Android/iPhone gestures, VoiceOver/TalkBack and microphone
+behavior require real-device checks; widget platform variants do not establish
+native acceptance. Original PDF pages and one-word speed mode have no extracted
+text selection controls.
+
+Verification: all 41 targeted tests passed across the new header suite and the
+existing selection, reader-controls, interaction, guided, paged and local-first
+suites. Static analysis of `lib/main.dart` and the new test file reported no issues;
+`git diff --check` passed.
+
+
 ## Notes retain references without highlighting — 2026-11-10
 
 Creating a text or dictated note on selected text or a whole passage retains its

@@ -1,0 +1,4 @@
+<resources>
+    <string name="share_receipt_failed">No se pudo conservar el enlace compartido. Reintenta para guardarlo.</string>
+    <string name="share_retry">Reintentar</string>
+</resources>
