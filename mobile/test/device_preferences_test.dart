@@ -88,4 +88,12 @@ void main() {
       'https://example.com/?signed=value!',
     );
   });
+  test('share captions skip invalid links before a valid article URL', () {
+    expect(
+      ShareInbox.urlFromText(
+        'https:// https://user:secret@example.com https://example.com/article',
+      ),
+      'https://example.com/article',
+    );
+  });
 }

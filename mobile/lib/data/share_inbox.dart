@@ -42,24 +42,28 @@ class ShareInbox {
   });
 
   static String? urlFromText(String text) {
-    final match = RegExp(
+    final matches = RegExp(
       r'https?://[^\s<>"\u201c\u201d]+',
       caseSensitive: false,
-    ).firstMatch(text);
-    if (match == null) return null;
-    var url = match.group(0)!;
-    // Remove a caption's unmatched closing wrapper, preserving punctuation
-    // inside a bare URL/query (which can be significant for signed links).
-    if (RegExp(r'\)[.,!?]*$').hasMatch(url) &&
-        ')'.allMatches(url).length > '('.allMatches(url).length) {
-      url = url.replaceFirst(RegExp(r'\)[.,!?]*$'), '');
+    ).allMatches(text);
+    for (final match in matches) {
+      var url = match.group(0)!;
+      // Remove a caption's unmatched closing wrapper, preserving punctuation
+      // inside a bare URL/query (which can be significant for signed links).
+      if (RegExp(r'\)[.,!?]*$').hasMatch(url) &&
+          ')'.allMatches(url).length > '('.allMatches(url).length) {
+        url = url.replaceFirst(RegExp(r'\)[.,!?]*$'), '');
+      }
+      if (match.start > 0 &&
+          text[match.start - 1] == "'" &&
+          url.endsWith("'")) {
+        url = url.substring(0, url.length - 1);
+      }
+      final uri = Uri.tryParse(url);
+      if (uri != null && uri.host.isNotEmpty && uri.userInfo.isEmpty) {
+        return url;
+      }
     }
-    if (match.start > 0 && text[match.start - 1] == "'" && url.endsWith("'")) {
-      url = url.substring(0, url.length - 1);
-    }
-    final uri = Uri.tryParse(url);
-    return uri != null && uri.host.isNotEmpty && uri.userInfo.isEmpty
-        ? url
-        : null;
+    return null;
   }
 }

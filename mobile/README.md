@@ -9,9 +9,10 @@ Listening now follows the spoken sentence automatically, including within long
 paragraphs and across reader pages. Disable **Follow passage** in Audio settings
 to browse freely. See [audio follow behavior and limits](docs/features/audio.md#automatic-audio-follow--2026-11-03).
 
-Android browser sharing accepts formatted text and ClipData links, preserving
-the article URL when a preview image accompanies it. Unsupported shared content
-shows a message. See [capture behavior and device-verification limits](docs/features/capture.md#android-browser-share-reception--2026-11-02).
+Android browser sharing accepts plain/formatted text, HTML anchor destinations,
+ClipData links and text-based multiple-share intents, preserving the article URL
+when a preview image accompanies it. Unsupported shared content shows a message.
+See [capture behavior and verification limits](docs/features/capture.md#android-share-format-coverage--2026-11-14).
 
 Voice notes now distinguish microphone preparation from **Listening**. Wait for
 **Listening** before speaking; Android startup is asynchronous. See

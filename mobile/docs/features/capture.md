@@ -1,5 +1,32 @@
 # Capture and extraction
 
+## Android share format coverage — 2026-11-14
+
+Android now offers the app for `ACTION_SEND` and `ACTION_SEND_MULTIPLE` with
+`text/*` or `application/xhtml+xml`. The receiver recovers HTTP(S) links from
+plain/formatted `EXTRA_TEXT`, HTML text/anchor destinations in `EXTRA_HTML_TEXT`
+or ClipData, ClipData URIs, and an intent's data URI. HTML entities are decoded
+before URL selection so `&amp;` does not corrupt a query. HTML parsing does not
+execute scripts, fetch images or open content providers. A recognized text-based
+multiple-share is normalized to a single-link delivery; attachment-only intents
+remain unchanged and files still use the file picker.
+
+The Dart inbox skips malformed/credential-bearing URLs before selecting a valid
+article URL later in the same caption. Existing URL authorization, durable inbox
+storage, SQLite persistence-before-acknowledgement, reuse of an existing shared
+source, originals, annotations, UUIDs and Unicode code-point locators remain
+unchanged. No schema, HTTP API or transport permission changes are introduced.
+Only a selected source website may be contacted for article extraction.
+
+The previous implementation was reproduced rejecting HTML share resolution and
+losing HTML anchor destinations in real Android framework tests. A Dart regression
+also reproduced rejection of an otherwise valid article after an invalid URL.
+These demonstrate concrete receiver defects; the user's exact browser payload
+has not been captured. See [decision 047](../decisions/047-android-share-format-coverage.md)
+and [testing](../testing.md#android-share-format-coverage--2026-11-14) for emulator
+coverage, commands and phone/browser acceptance limits. Older verification notes
+below describe their dated implementation.
+
 ## iOS share extension API safety — 2026-11-11
 
 The embedded `ShareExtension` target is compiled with Apple's extension-safe

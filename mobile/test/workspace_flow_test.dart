@@ -474,7 +474,7 @@ void main() {
     ReceiveSharingIntent.setMockValues(
       initialMedia: [
         SharedMediaFile(
-          path: 'Article https://example.com/cold',
+          path: 'Article https://user:secret@example.com https://example.com/cold',
           type: SharedMediaType.text,
         ),
       ],

@@ -1,5 +1,47 @@
 # Mobile validation
 
+## Android share format coverage — 2026-11-14
+
+Use a disposable Android emulator: the real Activity test adds distinct
+`example.com` article records to its local workspace and may attempt extraction
+from that source. It does not erase the workspace or assert website readability.
+From the mobile project:
+
+```sh
+flutter test --no-pub test/device_preferences_test.dart test/capture_flow_test.dart test/local_first_test.dart
+flutter test --no-pub test/workspace_flow_test.dart --name 'share|shared|incoming cold|pasted URL'
+flutter analyze --no-pub
+cd android
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --offline
+adb install -r ../build/app/outputs/apk/debug/app-debug.apk
+adb install -r ../build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -r -e class com.quolivra.app.ShareLinkIntentTest com.quolivra.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The direct instrumentation command avoids the uncached Gradle UTP host packages
+required by `connectedDebugAndroidTest` in this environment. Inspect its final
+`OK` result: adb can exit successfully even when instrumentation reports failures.
+
+Before the fix, three native cases failed on the local Android 37.2 ARM64 emulator
+(HTML resolution, EXTRA_HTML_TEXT and ClipData anchors), and the new invalid-first
+URL Dart regression failed. After the fix, 26 domain/inbox/preservation tests and
+6 workspace/share tests passed. All 9 Android instrumentation tests passed on
+the Android 37.2 emulator, including real cold/warm Activity-to-SQLite delivery
+and preservation of literal query parameters in an HTML share's plain fallback.
+Both debug APKs compiled successfully; the standalone Java selection regression
+and `git diff --check` passed. Coverage includes failed acknowledgement,
+deduplication, source/annotation preservation, cold/warm/reader callbacks, reader
+restoration priority and forbidden backend calls. Flutter analysis passed.
+
+The broader four-suite run had an intermittent closed-SQLite exception during
+reader-restoration teardown. A full workspace-only rerun instead had a pending
+SQLite timer in the untouched backup-settings test; both runs passed the share
+cases. These broader runs are not recorded as successful. Native Activity tests
+verify actual initial/plugin-stream delivery through Dart to SQLite; Flutter
+tests separately verify incoming shares dismiss a reader and show Home.
+No user's phone payload, real Chrome share-sheet interaction, signed release,
+iOS sharing or website extraction acceptance is claimed.
+
 ## iOS Workmanager compile compatibility — 2026-11-13
 
 Confirmed the installed `workmanager_apple` 0.9.11 native signature accepts
