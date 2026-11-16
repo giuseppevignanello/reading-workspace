@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import 'native_speech.dart';
 import 'speech_language.dart';
+import 'voice_pack_catalog.dart';
 import 'voice_pack_store.dart';
 import 'voice_licenses.dart';
 
@@ -56,6 +57,65 @@ class _VoicePackManagerState extends State<VoicePackManager>
   }
 
   String size(int bytes) => '${(bytes / 1000000).toStringAsFixed(1)} MB';
+
+  Future<bool> _confirmSupertonicDownload() async {
+    var accepted = false;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(tr(context, 'Supertonic model use conditions')),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr(
+                    context,
+                    'Supertonic is an offline synthetic voice model. By downloading it, you confirm that you will use generated speech responsibly and comply with its ethical restrictions. Do not use it for non-consensual impersonation, deception, harassment or harmful content. The model license and notices remain available in Voice credits and Open-source licenses.',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: accepted,
+                  onChanged: (value) =>
+                      setDialogState(() => accepted = value ?? false),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(
+                    tr(
+                      context,
+                      'I accept the Supertonic ethical use conditions',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(tr(context, 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: accepted
+                  ? () => Navigator.of(context).pop(true)
+                  : null,
+              child: Text(tr(context, 'Accept and download')),
+            ),
+          ],
+        ),
+      ),
+    );
+    return result == true;
+  }
+
+  Future<void> _install(VoicePack pack) async {
+    if (pack.isSupertonic && !await _confirmSupertonicDownload()) return;
+    if (mounted) await store.install(pack);
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(tr(context, 'Offline reading voices'))),
@@ -102,7 +162,9 @@ class _VoicePackManagerState extends State<VoicePackManager>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${speechLanguageLabel(pack.locale)} · ${pack.name}',
+                      pack.isSupertonic
+                          ? pack.name
+                          : '${speechLanguageLabel(pack.locale)} · ${pack.name}',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     Text(
@@ -112,7 +174,9 @@ class _VoicePackManagerState extends State<VoicePackManager>
                             ])
                           : tr(
                               context,
-                              '{v0} download · about 37 MB installed',
+                              pack.isSupertonic
+                                  ? '{v0} download · about 145 MB installed'
+                                  : '{v0} download · about 37 MB installed',
                               [size(pack.downloadBytes)],
                             ),
                     ),
@@ -142,6 +206,7 @@ class _VoicePackManagerState extends State<VoicePackManager>
                         ),
                     ] else
                       TextButton.icon(
+                        key: ValueKey('download-${pack.id}'),
                         icon: Icon(
                           store.installed.containsKey(pack.id)
                               ? Icons.delete_outline
@@ -153,7 +218,7 @@ class _VoicePackManagerState extends State<VoicePackManager>
                                 if (store.installed.containsKey(pack.id)) {
                                   await store.remove(pack);
                                 } else {
-                                  await store.install(pack);
+                                  await _install(pack);
                                 }
                               },
                         label: Text(

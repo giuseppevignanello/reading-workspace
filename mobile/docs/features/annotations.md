@@ -1,5 +1,54 @@
 # Notes, highlights, source notebooks, and writing documents
 
+## Native selection, explicit highlights and persistent colors — 2026-11-16
+
+Behavior: retain native long-press/drag selection and handles on Android/iOS.
+Selecting text, releasing a drag, copying, writing/dictating a note or choosing a
+future color creates no highlight. The header replaces general commands with
+icon-only Copy, Highlight, Add note, Speak note and Change highlight color. Only
+an explicit Highlight click (header or existing selection menu) saves a new mark.
+On text intersecting saved highlights, Highlight becomes Remove highlight; the
+palette edits their color. Partial selections target the complete intersected
+highlight records, without silently splitting their ranges. Notes remain independent.
+
+Colors: Yellow (default), Green, Blue, Pink and Orange. Choosing a color remembers
+it for future highlights across sources and workspace reopens. On a selection
+intersecting saved highlights, choosing a color also recolors those marks. Choosing
+a color for unmarked text sets the preference only. Cancel changes nothing.
+Native selection keeps its OS tint/handles while active; stored colors paint after
+selection clears. Search yellow and temporary guided/audio focus retain precedence.
+Existing platform-menu Copy and annotation actions stay available. These rules
+supersede the November 14 header behavior below.
+
+Implementation/contracts: selection callbacks update only a header notifier,
+not the text subtree; rebuilding a rich `SelectableText` resets its controller
+and interrupts native drag handles. Serialized explicit writes refresh the header
+without replacing active selectable spans. Additive local metadata
+`reader_highlight_color` stores `yellow|green|blue|pink|orange`; unknown preferences
+and legacy colors display yellow without rewriting records. Saved marks reuse the
+existing `color` field. Idempotent creation verifies quotation, code-point bounds
+and source hash. Recolor/removal reread current records in a transaction, preserving
+IDs/UUIDs, note links, source locators and metadata while incrementing versions; removal uses existing
+`metadata_json.removed` tombstones. Color plus existing-record changes commit
+atomically. Preference-only changes do not dirty source/sync state. No SQLite schema,
+HTTP contract, original file/text, transport or dependency changes. Backups already
+include these records and metadata. See [decision 051](../decisions/051-explicit-selection-highlights-and-colors.md).
+
+Validation covers native long-press/drag recognizers on Android/iOS widget variants
+in scrolling, paged and guided readers at 320 pixels; no writes on selection/release
+or color choice alone; explicit saves; retained handles on plain/rich text; reselecting
+saved ranges; clipboard, independent note/dictation saves, recolor/removal and zero
+backend requests. SQLite tests cover reopen/defaults, idempotence, Unicode source
+validation, atomic rejected cross-source/stale edits, unchanged sources/notes and
+stable highlight UUIDs/tombstones. Original PDF page coordinates, multi-passage
+selection and one-word speed mode retain their existing limitations. Physical
+Android/iPhone gesture, microphone and screen-reader acceptance remains unverified.
+
+Verification: all 81 targeted reader, selection, color, repository, note-deletion
+and local-first tests passed. Static analysis of the seven changed/new Dart files
+reported no issues, and `git diff --check` passed.
+
+
 ## Selection actions in the reader header — 2026-11-14
 
 Behavior: selecting a nonempty extracted-text range replaces the reader's three

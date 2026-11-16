@@ -1,5 +1,84 @@
 // Bundled interface copy. Values are Italian, Catalan, Spanish; keys are English.
 const messages = <String, List<String>>{
+  'Local translation': [
+    'Traduzione locale',
+    'Traducció local',
+    'Traducción local',
+  ],
+  'Source language': [
+    'Lingua originale',
+    'Llengua original',
+    'Idioma original',
+  ],
+  'Target language': [
+    'Lingua di destinazione',
+    'Llengua de destinació',
+    'Idioma de destino',
+  ],
+  'Translate': ['Traduci', 'Tradueix', 'Traducir'],
+  'Translate selection': [
+    'Traduci selezione',
+    'Tradueix la selecció',
+    'Traducir selección',
+  ],
+  'Show original': [
+    'Mostra originale',
+    'Mostra l’original',
+    'Mostrar original',
+  ],
+  'Show translation': [
+    'Mostra traduzione',
+    'Mostra la traducció',
+    'Mostrar traducción',
+  ],
+  'Preparing translation…': [
+    'Preparazione traduzione…',
+    'Preparant la traducció…',
+    'Preparando traducción…',
+  ],
+  'Translating…': ['Traduzione…', 'Traduint…', 'Traduciendo…'],
+  'Translation complete': [
+    'Traduzione completata',
+    'Traducció completada',
+    'Traducción completada',
+  ],
+  'Translation failed': [
+    'Traduzione non riuscita',
+    'La traducció ha fallat',
+    'Error de traducción',
+  ],
+  'Translation stopped': [
+    'Traduzione interrotta',
+    'Traducció aturada',
+    'Traducción detenida',
+  ],
+  'Close': ['Chiudi', 'Tanca', 'Cerrar'],
+  'Download Mozilla models when needed. Translation stays on this device.': [
+    'Scarica i modelli Mozilla necessari. La traduzione avviene sul dispositivo.',
+    'Baixa els models Mozilla necessaris. La traducció es fa al dispositiu.',
+    'Descarga los modelos Mozilla necesarios. La traducción se realiza en el dispositivo.',
+  ],
+  'Copy': ['Copia', 'Copia', 'Copiar'],
+  'Highlight color': [
+    'Colore evidenziazione',
+    'Color de ressaltat',
+    'Color de resaltado',
+  ],
+  'Change highlight color': [
+    'Cambia colore evidenziazione',
+    'Canvia el color de ressaltat',
+    'Cambiar color de resaltado',
+  ],
+  'Yellow': ['Giallo', 'Groc', 'Amarillo'],
+  'Green': ['Verde', 'Verd', 'Verde'],
+  'Blue': ['Blu', 'Blau', 'Azul'],
+  'Pink': ['Rosa', 'Rosa', 'Rosa'],
+  'Orange': ['Arancione', 'Taronja', 'Naranja'],
+  'This highlight changed. Select it again.': [
+    'Questa evidenziazione è cambiata. Selezionala di nuovo.',
+    'Aquest ressaltat ha canviat. Torna a seleccionar-lo.',
+    'Este resaltado ha cambiado. Selecciónalo de nuevo.',
+  ],
   'Justified': ['Giustificato', 'Justificat', 'Justificado'],
   'Right': ['Destra', 'Dreta', 'Derecha'],
   'Center': ['Centro', 'Centre', 'Centro'],
@@ -23,6 +102,21 @@ const messages = <String, List<String>>{
     'Voci di lettura offline',
     'Veus de lectura fora de línia',
     'Voces de lectura sin conexión',
+  ],
+  'Reading voice / model': [
+    'Voce / modello di lettura',
+    'Veu / model de lectura',
+    'Voz / modelo de lectura',
+  ],
+  'Audio buffer': [
+    'Buffer audio',
+    'Memòria intermèdia d’àudio',
+    'Búfer de audio',
+  ],
+  'Audio settings are still loading. Close this message and try again.': [
+    'Le impostazioni audio stanno ancora caricando. Chiudi questo messaggio e riprova.',
+    'Les configuracions d’àudio encara s’estan carregant. Tanca aquest missatge i torna-ho a provar.',
+    'Los ajustes de audio todavía se están cargando. Cierra este mensaje y vuelve a intentarlo.',
   ],
   'Download only the voices you need. After installation, reading works without internet. Your documents and notes never leave this device.':
       [
@@ -62,6 +156,11 @@ const messages = <String, List<String>>{
     '{v0} de descàrrega · uns 37 MB instal·lats',
     '{v0} de descarga · unos 37 MB instalados',
   ],
+  '{v0} download · about 145 MB installed': [
+    '{v0} da scaricare · circa 145 MB installati',
+    '{v0} per descarregar · uns 145 MB instal·lats',
+    '{v0} de descarga · unos 145 MB instalados',
+  ],
   'Verifying and installing…': [
     'Verifica e installazione…',
     'Verificant i instal·lant…',
@@ -75,6 +174,27 @@ const messages = <String, List<String>>{
   ],
   'Remove voice': ['Rimuovi voce', 'Elimina la veu', 'Eliminar voz'],
   'Download voice': ['Scarica voce', 'Descarrega la veu', 'Descargar voz'],
+  'Supertonic model use conditions': [
+    'Condizioni d’uso del modello Supertonic',
+    'Condicions d’ús del model Supertonic',
+    'Condiciones de uso del modelo Supertonic',
+  ],
+  'Supertonic is an offline synthetic voice model. By downloading it, you confirm that you will use generated speech responsibly and comply with its ethical restrictions. Do not use it for non-consensual impersonation, deception, harassment or harmful content. The model license and notices remain available in Voice credits and Open-source licenses.':
+      [
+        'Supertonic è un modello vocale sintetico offline. Scaricandolo confermi che userai la voce generata responsabilmente e nel rispetto delle sue restrizioni etiche. Non usarlo per impersonificazione non consensuale, inganno, molestie o contenuti dannosi. La licenza e gli avvisi del modello restano disponibili nelle attribuzioni della voce e nelle licenze open source.',
+        'Supertonic és un model de veu sintètica fora de línia. En descarregar-lo confirmes que faràs servir la veu generada de manera responsable i d’acord amb les seves restriccions ètiques. No l’utilitzis per a suplantació no consentida, engany, assetjament ni contingut nociu. La llicència i els avisos del model continuen disponibles als crèdits de la veu i a les llicències de codi obert.',
+        'Supertonic es un modelo de voz sintética sin conexión. Al descargarlo confirmas que usarás la voz generada de forma responsable y respetando sus restricciones éticas. No lo uses para suplantación no consentida, engaño, acoso ni contenido dañino. La licencia y los avisos del modelo siguen disponibles en los créditos de la voz y en las licencias de código abierto.',
+      ],
+  'I accept the Supertonic ethical use conditions': [
+    'Accetto le condizioni d’uso etiche di Supertonic',
+    'Accepto les condicions d’ús ètiques de Supertonic',
+    'Acepto las condiciones de uso éticas de Supertonic',
+  ],
+  'Accept and download': [
+    'Accetta e scarica',
+    'Accepta i descarrega',
+    'Aceptar y descargar',
+  ],
   'Voice credits': [
     'Attribuzioni della voce',
     'Crèdits de la veu',
@@ -1798,6 +1918,5 @@ const englishMessages = <String, String>{
       'Texts without files cannot have passage anchors.',
   'Capture an idea, then add it to a document alongside your other sources.':
       'Capture an idea, then add it to a document alongside your other texts.',
-  'This deletes this writing document and its attachments. Source notes and other documents remain available. This cannot be undone.':
-      'This deletes this writing document and its attachments. Notes from texts and other documents remain available. This cannot be undone.',
+  'This deletes this writing document and its attachments. Source notes and other documents remain available. This cannot be undone.': 'This deletes this writing document and its attachments. Notes from texts and other documents remain available. This cannot be undone.',
 };

@@ -26,9 +26,12 @@ void main() {
           );
           await store.install(pack);
           expect(store.error, isNull);
+          final main = pack.isSupertonic
+              ? 'vector_estimator.int8.onnx'
+              : pack.model;
           expect(
-            await File(p.join(store.installed[pack.id]!, pack.model)).length(),
-            greaterThan(18000000),
+            await File(p.join(store.installed[pack.id]!, main)).length(),
+            greaterThan(pack.isSupertonic ? 70000000 : 18000000),
           );
           final reopened = VoicePackStore(
             root: () async => root,
@@ -44,6 +47,8 @@ void main() {
       },
       skip: assets.isEmpty
           ? 'Pass --dart-define=VOICE_PACK_EVAL_DIR=PATH to existing archives'
+          : !File(p.join(assets, pack.archive)).existsSync()
+          ? 'Archive not present in VOICE_PACK_EVAL_DIR'
           : false,
       timeout: const Timeout(Duration(minutes: 2)),
     );

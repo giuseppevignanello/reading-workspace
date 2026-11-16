@@ -1,5 +1,35 @@
 # Local mobile listening and dictated text notes
 
+## Supertonic numeric speaker references — 2026-11-16
+
+Settings → Audio settings now exposes Supertonic's original numeric speaker
+references (`sid 0` through `sid 9`) when the shared Supertonic 3 int8 pack is
+installed. The pack is one shared archive for Italian, Spanish, Catalan and
+English. Piper voices remain available as the lightweight alternative. The
+same Audio settings page is reachable from global Settings and reader settings.
+
+The archive is downloaded only after an explicit foreground action, pinned by
+byte count and SHA-256, expanded atomically, and stored outside workspace data.
+Before the first download, the app shows a localized ethical-use notice and
+requires the user to confirm acceptance of the Supertonic model conditions.
+Cancelling or dismissing the notice does not start a download. The notice
+points to the retained model license and notices in the voice manager.
+Playback loads one Supertonic engine at a time in the existing two-thread CPU
+worker and passes the selected language and numeric speaker ID to sherpa-onnx. Existing
+documents, source text, annotations, UUIDs, code-point locators, saved audio
+positions, native media controls and mobile-only boundaries are unchanged.
+
+The Supertonic archive is about 129 MB compressed and has a higher bounded
+installation allowance than Piper. A 4 GB phone remains a target, not an
+acceptance claim: real Android and iOS tests must measure model-load peak RSS,
+first-audio latency, sustained playback, thermal/battery behavior and memory
+pressure. No platform acceptance or guaranteed real-time performance is claimed.
+See [decision 052](../decisions/052-expressive-supertonic-reading-styles.md).
+
+The native file-playback bridge accepts both `local-piper:` and
+`local-supertonic:` voice identifiers. This is required because Supertonic
+uses the same generated-WAV pipeline but has its own voice-ID namespace.
+
 ## Opening words and actual capture readiness — 2026-11-10
 
 Android no longer waits for `checkRecognitionSupport` before every dictated note:
@@ -45,21 +75,23 @@ separate the controls from the reading background in light and dark themes.
 
 Implementation/contracts: `SpeechPlayer` shares one live-region status component
 for existing `loading` and `ListeningState.preparing` states, with inventory
-checking taking precedence. Theme `primaryContainer`/`onPrimaryContainer` colors,
-a primary border and medium-weight text distinguish the wait from the player
-surface. No timer, percentage or guaranteed start time is added; playback state
-and existing localized copy remain authoritative. No native/HTTP API, persistence,
-UUID, code-point locator, original, source text, annotation, transport or dependency
+checking taking precedence. During local playback, `DownloadedSpeech` prepares
+the current chunk plus six look-ahead chunks and emits the contiguous buffered
+range. The player renders that range as a determinate buffer bar; pausing keeps
+the same look-ahead worker active so the buffer can grow. Theme
+`primaryContainer`/`onPrimaryContainer` colors, a primary border and
+medium-weight text distinguish the wait from the player surface. No source,
+UUID, code-point locator, original, annotation, cloud transport or dependency
 changes. See [decision 044](../decisions/044-prominent-audio-waits.md).
 
 Validation: focused widget regressions hold voice discovery pending and exercise
 Play/Pause in all four languages, both themes, at 320px with 1.6× text. They check
 persistent visible progress, live announcements, no overflow, controls below the
-status and over 400px of unobscured reading height on a 740px viewport. Existing
-state-transition and local-only audio tests cover playback, errors, stop and stale
-callbacks. Actual Android/iOS visual contrast, screen-reader announcements and
-audible startup timing still require device acceptance. At extreme text sizes or
-short viewports, the wrapping panel consumes additional reading space.
+status and over 400px of unobscured reading height on a 740px viewport. Local
+transport tests cover seven-chunk look-ahead, buffer progress, pause and stop.
+Actual Android/iOS visual contrast, screen-reader announcements and audible
+startup timing still require device acceptance. At extreme text sizes or short
+viewports, the wrapping panel consumes additional reading space.
 
 
 ## Automatic audio follow — 2026-11-03

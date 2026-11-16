@@ -19,8 +19,13 @@ class AudioCoordinator extends ChangeNotifier {
   String? error;
   String? activeVoiceId;
   int index = 0;
+  int bufferedThrough = -1, bufferedTotal = 0;
   String? _session;
   bool _disposed = false;
+  double get bufferFraction {
+    if (bufferedTotal <= 0) return 0;
+    return ((bufferedThrough + 1) / bufferedTotal).clamp(0.0, 1.0);
+  }
   Future<void> _writes = Future.value();
   AudioCoordinator({
     required this.transport,
@@ -42,6 +47,16 @@ class AudioCoordinator extends ChangeNotifier {
     final position = event['index'];
     if (position is int && position >= 0 && position < chunks.length) {
       index = position;
+    }
+    if (event['type'] == 'buffer') {
+      if (event['bufferedThrough'] is int) {
+        bufferedThrough = event['bufferedThrough'] as int;
+      }
+      if (event['bufferedTotal'] is int) {
+        bufferedTotal = event['bufferedTotal'] as int;
+      }
+      notifyListeners();
+      return;
     }
     switch (event['type']) {
       case 'preparing':
@@ -94,6 +109,8 @@ class AudioCoordinator extends ChangeNotifier {
     final session = 'speech-${const Uuid().v4()}';
     _session = session;
     index = (from ?? index).clamp(0, chunks.length - 1);
+    bufferedThrough = index - 1;
+    bufferedTotal = chunks.length;
     state = ListeningState.preparing;
     error = null;
     activeVoiceId = voice.id;
@@ -111,9 +128,7 @@ class AudioCoordinator extends ChangeNotifier {
           })
           // Local voices load a model and synthesize the first WAV before
           // acknowledging. Cold inference on a phone can exceed OS TTS startup.
-          .timeout(
-            Duration(seconds: voice.id.startsWith('local-piper:') ? 120 : 15),
-          );
+          .timeout(Duration(seconds: voice.id.startsWith('local-') ? 120 : 15));
     } catch (failure) {
       if (_session == session) {
         // Invalidate before cleanup: native Stop must not erase the failure or

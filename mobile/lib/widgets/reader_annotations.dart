@@ -6,11 +6,18 @@ import 'package:flutter/gestures.dart';
 import 'reader_links.dart';
 
 import 'reader_text.dart';
+import '../data/highlight_color.dart';
 
 class ReaderAnnotation {
   final int start, end;
   final Map<String, dynamic>? note;
-  const ReaderAnnotation(this.start, this.end, {this.note});
+  final HighlightColor color;
+  const ReaderAnnotation(
+    this.start,
+    this.end, {
+    this.note,
+    this.color = HighlightColor.yellow,
+  });
 }
 
 /// Marks never become part of selectable text or affect source offsets.
@@ -120,17 +127,31 @@ class _ReaderAnnotationsState extends State<ReaderAnnotations> {
                             ? Colors.white
                             : const Color(0xff082f49),
                       )
-                    : widget.annotations.any(
-                            (a) =>
-                                a.note == null &&
-                                a.start < sorted[i + 1] &&
-                                a.end > sorted[i],
-                          ) ||
-                          (widget.searchRange != null &&
-                              widget.searchRange!.start < sorted[i + 1] &&
-                              widget.searchRange!.end > sorted[i])
+                    : (widget.searchRange != null &&
+                          widget.searchRange!.start < sorted[i + 1] &&
+                          widget.searchRange!.end > sorted[i])
                     ? const TextStyle(
                         backgroundColor: Color(0xffffd966),
+                        color: Colors.black,
+                      )
+                    : widget.annotations.any(
+                        (a) =>
+                            a.note == null &&
+                            a.start < sorted[i + 1] &&
+                            a.end > sorted[i],
+                      )
+                    ? TextStyle(
+                        backgroundColor: Color(
+                          widget.annotations
+                              .lastWhere(
+                                (a) =>
+                                    a.note == null &&
+                                    a.start < sorted[i + 1] &&
+                                    a.end > sorted[i],
+                              )
+                              .color
+                              .argb,
+                        ),
                         color: Colors.black,
                       )
                     : null,

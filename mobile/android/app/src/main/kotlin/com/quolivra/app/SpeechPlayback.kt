@@ -170,7 +170,11 @@ object SpeechPlayback {
         index = (args["index"] as Number).toInt().coerceIn(0, fileCount - 1)
         session = args["session"] as String
         activeVoice = args["voice"] as String
-        require(activeVoice!!.startsWith("local-piper:"))
+        // Both Piper and the shared Supertonic pack produce local WAV files.
+        // Supertonic must be accepted before Dart starts model loading;
+        // rejecting its identifier makes every language/mood fail early.
+        require(activeVoice!!.startsWith("local-piper:") ||
+            activeVoice!!.startsWith("local-supertonic:"))
         speechRate = (args["rate"] as Number).toFloat().coerceIn(.75f, 2f)
         fileMode = true; paused = false
         val intent = Intent(context, SpeechPlaybackService::class.java)
@@ -187,7 +191,7 @@ object SpeechPlayback {
     fun audioFile(args: Map<*, *>) {
         if (!fileMode || args["session"] != session) return
         val position = (args["index"] as Number).toInt()
-        if (position !in index..minOf(index + 2, fileCount - 1)) return
+        if (position !in index..minOf(index + 6, fileCount - 1)) return
         audioFiles[position] = validatedAudioPath(args["path"] as String)
         if (position == index && player == null && !paused) speak()
     }
@@ -198,7 +202,7 @@ object SpeechPlayback {
     }
     private fun playFile() {
         clearPlayer()
-        audioFiles.keys.toList().filter { it < index || it > index + 2 }.forEach { audioFiles.remove(it) }
+        audioFiles.keys.toList().filter { it < index || it > index + 6 }.forEach { audioFiles.remove(it) }
         val path = audioFiles[index]
         if (path == null || !File(path).isFile) {
             audioFiles.remove(index)

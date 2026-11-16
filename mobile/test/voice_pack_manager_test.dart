@@ -40,11 +40,29 @@ void main() {
         expect(find.text('Italiano · Paola'), findsOneWidget);
         await tester.scrollUntilVisible(find.text('English (US) · LJ'), 200);
         expect(find.text('English (US) · LJ'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Supertonic 3 numeric speakers'),
+          200,
+        );
         expect(tester.takeException(), isNull);
         expect(store.requests, 0);
-        await tester.ensureVisible(find.text('Download voice').last);
-        await tester.tap(find.text('Download voice').last);
+        final supertonicDownload = find.byKey(
+          const ValueKey('download-supertonic-3-expressive-int8-v1'),
+        );
+        await tester.ensureVisible(supertonicDownload);
+        await tester.tap(supertonicDownload);
         await tester.pump();
+        expect(find.text('Supertonic model use conditions'), findsOneWidget);
+        expect(store.requests, 0);
+        await tester.ensureVisible(
+          find.text('I accept the Supertonic ethical use conditions'),
+        );
+        await tester.tap(find.text('I accept the Supertonic ethical use conditions'));
+        await tester.pump();
+        await tester.ensureVisible(find.text('Accept and download'));
+        await tester.tap(find.text('Accept and download'));
+        await tester.pump();
+        expect(find.text('Supertonic model use conditions'), findsNothing);
         expect(store.requests, 1);
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
         expect(store.cancellations, 1);

@@ -1,7 +1,32 @@
 /// Curated, hash-pinned assets. This catalog is bundled, never fetched at startup.
+enum VoicePackKind { piper, supertonic }
+
+class VoiceReference {
+  final String id, name;
+  final int speakerId;
+  const VoiceReference(this.id, this.name, this.speakerId);
+}
+
+const supertonicVoices = [
+  VoiceReference('sid-0', 'Supertonic · sid 0', 0),
+  VoiceReference('sid-1', 'Supertonic · sid 1', 1),
+  VoiceReference('sid-2', 'Supertonic · sid 2', 2),
+  VoiceReference('sid-3', 'Supertonic · sid 3', 3),
+  VoiceReference('sid-4', 'Supertonic · sid 4', 4),
+  VoiceReference('sid-5', 'Supertonic · sid 5', 5),
+  VoiceReference('sid-6', 'Supertonic · sid 6', 6),
+  VoiceReference('sid-7', 'Supertonic · sid 7', 7),
+  VoiceReference('sid-8', 'Supertonic · sid 8', 8),
+  VoiceReference('sid-9', 'Supertonic · sid 9', 9),
+];
+
+const supertonicLocales = ['it-IT', 'es-ES', 'ca-ES', 'en-US'];
+
 class VoicePack {
   final String id, name, locale, archive, sha256, model, attribution;
   final int downloadBytes;
+  final VoicePackKind kind;
+  final int maxInstalledBytes;
   const VoicePack({
     required this.id,
     required this.name,
@@ -11,14 +36,17 @@ class VoicePack {
     required this.model,
     required this.downloadBytes,
     required this.attribution,
+    this.kind = VoicePackKind.piper,
+    this.maxInstalledBytes = 64 * 1024 * 1024,
   });
-  String get voiceId => 'local-piper:$id';
+  bool get isSupertonic => kind == VoicePackKind.supertonic;
+  String get voiceId =>
+      '${isSupertonic ? 'local-supertonic-pack' : 'local-piper'}:$id';
   String get directory => archive.replaceFirst('.tar.bz2', '');
   Uri get url => Uri.https(
     'github.com',
     '/k2-fsa/sherpa-onnx/releases/download/tts-models/$archive',
   );
-  static const maxInstalledBytes = 64 * 1024 * 1024;
 }
 
 const voicePacks = [
@@ -72,5 +100,20 @@ const voicePacks = [
         'Piper · Bryce Beattie · LJ Speech dataset (public domain). '
         'keithito.com/LJ-Speech-Dataset/ · '
         'Model card: huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/ljspeech/medium/MODEL_CARD',
+  ),
+  VoicePack(
+    id: 'supertonic-3-expressive-int8-v1',
+    name: 'Supertonic 3 numeric speakers',
+    locale: 'multi',
+    archive: 'sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2',
+    model: '',
+    downloadBytes: 128774318,
+    sha256: '82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427',
+    kind: VoicePackKind.supertonic,
+    maxInstalledBytes: 256 * 1024 * 1024,
+    attribution:
+        'Supertonic 3 · Supertone Inc. · BigScience Open RAIL-M. '
+        'Int8 conversion and sherpa-onnx runtime: Apache-2.0. '
+        'Model archive and license retained in the installed pack.',
   ),
 ];

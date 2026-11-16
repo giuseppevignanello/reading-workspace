@@ -258,9 +258,10 @@ class SpeechPlayerState extends State<SpeechPlayer>
       }
       voices = voicesForLanguage(installedVoices, locale);
       if (voices.isNotEmpty) {
-        voice =
-            voices.where((v) => v.id == preferredVoices[locale]).firstOrNull ??
-            voices.first;
+        final preferred = voices
+            .where((v) => v.id == preferredVoices[locale])
+            .firstOrNull;
+        voice = preferred ?? voices.first;
       }
     } catch (_) {
       /* Offline-only unavailable state, never a network fallback. */
@@ -279,7 +280,7 @@ class SpeechPlayerState extends State<SpeechPlayer>
     if (!mounted) return;
     if (voice != null) preferredVoices[locale] = voice!.id;
     final payload = jsonEncode({
-      'version': 1,
+      'version': 3,
       'rate': rate,
       'voices': preferredVoices,
     });
@@ -463,7 +464,7 @@ class SpeechPlayerState extends State<SpeechPlayer>
           isExpanded: true,
           key: ValueKey('$locale:${voices.length}:${voice?.id}'),
           initialValue: voice?.id,
-          decoration: InputDecoration(labelText: copy.text('voice')),
+          decoration: InputDecoration(labelText: copy.text('voice_model')),
           items: voices
               .map(
                 (v) => DropdownMenuItem(
@@ -574,6 +575,20 @@ class SpeechPlayerState extends State<SpeechPlayer>
                     context,
                     copy.text(loading ? 'loading' : 'preparing_voice'),
                   ),
+                if (a != null &&
+                    a.activeVoiceId?.startsWith('local-') == true &&
+                    (a.state == ListeningState.preparing ||
+                        a.state == ListeningState.playing ||
+                        a.state == ListeningState.paused))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                    child: Semantics(
+                      label: copy.text('audio_buffer'),
+                      value:
+                          '${(a.bufferFraction * 100).round()} percent buffered',
+                      child: LinearProgressIndicator(value: a.bufferFraction),
+                    ),
+                  ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
@@ -591,7 +606,17 @@ class SpeechPlayerState extends State<SpeechPlayer>
                       icon: Icon(playing ? Icons.pause : Icons.play_arrow),
                       onPressed: !playable
                           ? null
-                          : () => playing ? a.command('pause') : play(),
+                          : () {
+                              if (playing) {
+                                unawaited(a.command('pause'));
+                                return;
+                              }
+                              if (a.state == ListeningState.paused) {
+                                unawaited(a.command('resume'));
+                                return;
+                              }
+                              unawaited(play());
+                            },
                     ),
                     IconButton(
                       tooltip: copy.text('stop'),

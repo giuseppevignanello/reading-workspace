@@ -198,7 +198,7 @@ Recommended design: use one short headline maximum, a quiet solid/tonal top band
 ### Fictitious demo content (safe for screens)
 
 - Source titles: *The Quiet Margin*, *Notes on Walking*, *A Small Atlas of Attention*.
-- Collection: *Reading notes* / local translation.
+- Collection: *Reading notes*.
 - Body excerpts: write original 2–3 sentence passages for the shoot; do not use copyrighted book excerpts or publisher covers without rights.
 - Highlight: “Attention grows where we choose to return.”
 - Linked note: “Compare this image with the opening argument; add to the draft.”

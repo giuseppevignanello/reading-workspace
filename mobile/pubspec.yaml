@@ -59,6 +59,7 @@ dependencies:
   markdown: ^7.3.1
   pdf: ^3.13.1
   sherpa_onnx: 1.13.8
+  mariannmt_wrapper: 1.0.4
 
 dev_dependencies:
   flutter_test:

@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'l10n/app_localizations.dart';
 import 'data/reader_appearance.dart';
+import 'data/highlight_color.dart';
 import 'widgets/reader_appearance_panel.dart';
 
 import 'dart:async';
@@ -13,6 +14,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'package:workmanager/workmanager.dart';
@@ -24,6 +26,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'data/api.dart';
 import 'audio/native_speech.dart';
 import 'audio/voice_pack_manager.dart';
+import 'audio/audio_settings_page.dart';
 import 'audio/dictation_dialog.dart';
 import 'audio/voice_note.dart';
 import 'audio/speech_player.dart';
@@ -35,6 +38,10 @@ import 'data/app_appearance.dart';
 import 'data/share_inbox.dart';
 import 'data/android_share_receiver.dart';
 import 'data/store.dart';
+import 'data/local_translation.dart';
+
+import 'package:crypto/crypto.dart';
+
 import 'data/local_backup.dart';
 import 'data/save_document_export.dart';
 
@@ -1317,6 +1324,15 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                   title: Text(tr(context, 'Offline reading voices')),
                   onTap: () => showVoicePacks(context),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.settings_voice),
+                  title: Text(tr(context, 'Audio settings')),
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => AudioSettingsPage(repo: repo!),
+                    ),
+                  ),
+                ),
                 DictationLanguageSetting(preferences: dictationLanguage),
                 ReaderAppearancePanel(store: repo!.store),
                 ReadingPreferencesPanel(store: repo!.store),
@@ -1444,6 +1460,94 @@ class _SourceReaderState extends State<SourceReader>
   String? noteQuote, editorError;
   Map<String, dynamic>? noteLocator, editingNote, selectedLocator;
   String? selectedQuote;
+  final selectionRevision = ValueNotifier<int>(0);
+  final localTranslator = LocalTranslator();
+  final translationViews = <String, List<TranslatedRange>>{};
+  bool translationOriginal = false, translationRunning = false;
+  String translationSource = 'en', translationTarget = 'it';
+  String? translationStatus;
+  int translationEpoch = 0;
+  HighlightColor highlightColor = HighlightColor.yellow;
+  Future<void> highlightWrites = Future.value();
+
+  List<Map<String, dynamic>> overlappingHighlights(
+    Map<String, dynamic> locator,
+  ) => highlights.where((h) {
+    final range = h['locator_json'] as Map;
+    return range['passage_id'] == locator['passage_id'] &&
+        range['start'] is int &&
+        range['end'] is int &&
+        range['start'] < locator['end'] &&
+        range['end'] > locator['start'];
+  }).toList();
+
+  Future<void> queueHighlightWrite(Future<void> Function() write) {
+    return highlightWrites = highlightWrites
+        .then((_) async {
+          await write();
+          final saved = await widget.repo.store.all('highlights');
+          if (!mounted) return;
+          highlights = saved
+              .where(
+                (h) =>
+                    h['document_id'] == doc['id'] &&
+                    h['deleted_at'] == null &&
+                    h['metadata_json']?['removed'] != true,
+              )
+              .toList();
+          // Do not rebuild SelectableText: replacing its span resets native handles.
+          selectionRevision.value++;
+          if (selectedQuote == null) setState(() {});
+        })
+        .catchError((Object failure) {
+          if (mounted) setState(() => error = errorText(context, failure));
+        });
+  }
+
+  Future<void> chooseHighlightColor(Map<String, dynamic> locator) async {
+    ContextMenuController.removeAny();
+    final chosen = await showDialog<HighlightColor>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(tr(context, 'Highlight color')),
+        children: [
+          for (final color in HighlightColor.values)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, color),
+              child: Row(
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: Color(color.argb),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.black54),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(tr(context, color.label)),
+                  if (color == highlightColor) ...[
+                    const Spacer(),
+                    const Icon(Icons.check),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    await queueHighlightWrite(() async {
+      await widget.repo.setHighlightColor(
+        doc['id'],
+        overlappingHighlights(locator).map((h) => h['id'] as int).toList(),
+        chosen,
+      );
+      if (mounted) highlightColor = chosen;
+    });
+  }
+
   bool noteSaving = false;
   ReaderAppearance readerAppearance = const ReaderAppearance();
   double get size => readerAppearance.size;
@@ -1483,6 +1587,8 @@ class _SourceReaderState extends State<SourceReader>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    selectionRevision.dispose();
+    translationEpoch++;
     checkpoint.dispose();
     itemPositions.itemPositions.removeListener(trackPassage);
     currentPassage.dispose();
@@ -1494,11 +1600,24 @@ class _SourceReaderState extends State<SourceReader>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) unawaited(checkpoint.flush());
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      translationEpoch++;
+      if (translationRunning && mounted) {
+        setState(() {
+          translationRunning = false;
+          translationStatus = tr(context, 'Translation stopped');
+        });
+      }
+    }
   }
 
   Future<void> load({bool restorePosition = false}) async {
     if (restorePosition) {
       final appearance = await ReaderAppearance.load(widget.repo.store);
+      final savedHighlightColor = HighlightColor.parse(
+        await widget.repo.store.meta(HighlightColor.preferenceKey),
+      );
       final mode = await widget.repo.store.meta('reader_mode');
       final savedSpeed = int.tryParse(
         await widget.repo.store.meta('reader_speed_wpm') ?? '',
@@ -1512,6 +1631,7 @@ class _SourceReaderState extends State<SourceReader>
       if (mounted) {
         setState(() {
           readerAppearance = appearance;
+          highlightColor = savedHighlightColor;
           readerMode = ['pages', 'speed', 'guided'].contains(mode)
               ? mode!
               : 'scroll';
@@ -2292,19 +2412,203 @@ class _SourceReaderState extends State<SourceReader>
     ),
   );
 
-  ReaderText passageDisplay(Map<String, dynamic> p, {bool forSpeech = false}) =>
-      ReaderText(
-        p['text'] as String,
-        pdf: doc['type'] == 'pdf',
-        reflow: forSpeech && doc['type'] == 'pdf',
-        omitted:
-            pageMargins?.omitted(
-              p['id'] as String,
-              hideHeaders: readingPreferences.hideHeaders,
-              hideFooters: readingPreferences.hideFooters,
-            ) ??
-            const [],
-      );
+  ReaderText passageDisplay(Map<String, dynamic> p, {bool forSpeech = false}) {
+    final ranges = translationViews[p['id']];
+    if (!translationOriginal && ranges != null) {
+      return ReaderText.translated(p['text'] as String, ranges);
+    }
+    return ReaderText(
+      p['text'] as String,
+      pdf: doc['type'] == 'pdf',
+      reflow: forSpeech && doc['type'] == 'pdf',
+      omitted:
+          pageMargins?.omitted(
+            p['id'] as String,
+            hideHeaders: readingPreferences.hideHeaders,
+            hideFooters: readingPreferences.hideFooters,
+          ) ??
+          const [],
+    );
+  }
+
+  Future<void> chooseTranslation() async {
+    if (translationRunning) return;
+    registerTranslationLicenses();
+    var source = translationSource, target = translationTarget;
+    final accept = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: Text(tr(context, 'Local translation')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                tr(
+                  context,
+                  'Download Mozilla models when needed. Translation stays on this device.',
+                ),
+              ),
+              TextButton(
+                onPressed: () => showLicensePage(
+                  context: context,
+                  applicationName: 'Reading Workspace',
+                ),
+                child: Text(tr(context, 'Open-source licenses')),
+              ),
+              for (final input in [true, false])
+                DropdownButtonFormField<String>(
+                  initialValue: input ? source : target,
+                  decoration: InputDecoration(
+                    labelText: tr(
+                      context,
+                      input ? 'Source language' : 'Target language',
+                    ),
+                  ),
+                  items: [
+                    for (final entry in translationLanguages.entries)
+                      DropdownMenuItem(
+                        value: entry.key,
+                        child: Text(entry.value),
+                      ),
+                  ],
+                  onChanged: (value) => update(() {
+                    if (input) {
+                      source = value!;
+                    } else {
+                      target = value!;
+                    }
+                  }),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(tr(context, 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(tr(context, 'Translate')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (accept != true || !mounted || source == target) return;
+    await changeReadingMode('scroll');
+    if (!mounted) return;
+    final epoch = ++translationEpoch;
+    setState(() {
+      translationSource = source;
+      translationTarget = target;
+      translationRunning = true;
+      translationOriginal = false;
+      translationViews.clear();
+      translationStatus = tr(context, 'Preparing translation…');
+      selectedQuote = null;
+      selectedLocator = null;
+      listening = false;
+    });
+    try {
+      await localTranslator.models.download(source, target, (status) {
+        if (!mounted || epoch != translationEpoch) {
+          throw StateError('Translation stopped');
+        }
+        setState(() => translationStatus = status);
+      });
+      final hashes = <String>[];
+      for (final pair in localTranslator.models.pairs(source, target)) {
+        hashes.add(jsonEncode(await localTranslator.models.installed(pair)));
+      }
+      final modelHash = sha256.convert(utf8.encode(hashes.join())).toString();
+      final index = passageIndices[activePassage] ?? 0;
+      final ordered = [...passages.skip(index), ...passages.take(index)];
+      for (final passage in ordered) {
+        final text = passage['text'] as String;
+        final units = translationUnits(text);
+        final translated = <TranslatedRange>[];
+        for (var i = 0; i < units.length; i++) {
+          if (!mounted || epoch != translationEpoch) return;
+          final unit = units[i];
+          final hash = sha256
+              .convert(utf8.encode('$modelHash:$source:$target:${unit.text}'))
+              .toString();
+          final key = 'translation:v2:$hash';
+          var output = await widget.repo.store.meta(key);
+          if (output == null) {
+            output = unit.text.trim().isEmpty
+                ? unit.text
+                : (await localTranslator.translate(
+                    [unit.text],
+                    source,
+                    target,
+                  )).single;
+            if (unit.text.trim().isNotEmpty) {
+              final suffix = RegExp(r'\s*$').firstMatch(unit.text)!.group(0)!;
+              output = output.trim() + suffix;
+            }
+            await widget.repo.store.setMeta(key, output);
+          }
+          translated.add((text: output, start: unit.start, end: unit.end));
+          if (!mounted || epoch != translationEpoch) return;
+          setState(() {
+            translationViews[passage['id'] as String] = [
+              ...translated,
+              ...units.skip(i + 1),
+            ];
+            translationStatus =
+                '${tr(context, 'Translating…')} ${passageIndices[passage['id']]! + 1}/${passages.length} · ${i + 1}/${units.length}';
+          });
+        }
+      }
+      if (mounted && epoch == translationEpoch) {
+        setState(() => translationStatus = tr(context, 'Translation complete'));
+      }
+    } catch (e) {
+      if (mounted && epoch == translationEpoch) {
+        setState(
+          () => translationStatus = '${tr(context, 'Translation failed')}: $e',
+        );
+      }
+    } finally {
+      if (mounted && epoch == translationEpoch) {
+        setState(() => translationRunning = false);
+      }
+    }
+  }
+
+  Future<void> translateSelectedText(String quote) async {
+    ContextMenuController.removeAny();
+    final result = localTranslator.translate(
+      [quote],
+      translationSource,
+      translationTarget,
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr(context, 'Local translation')),
+        content: FutureBuilder<List<String>>(
+          future: result,
+          builder: (context, snapshot) => snapshot.hasError
+              ? SelectableText('${snapshot.error}')
+              : snapshot.hasData
+              ? SelectableText(snapshot.data!.single)
+              : const SizedBox(
+                  height: 48,
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(tr(context, 'Close')),
+          ),
+        ],
+      ),
+    );
+  }
 
   TextStyle readerPassageStyle(Map<String, dynamic> p) {
     final heading = RegExp(r'^h[1-6]$').hasMatch('${p['type']}');
@@ -2334,7 +2638,11 @@ class _SourceReaderState extends State<SourceReader>
     final id = p['id'] as String;
     final isHeading = RegExp(r'^h[1-6]$').hasMatch('${p['type']}');
     final annotations = <ReaderAnnotation>[];
-    void addRange(Map? locator, {Map<String, dynamic>? note}) {
+    void addRange(
+      Map? locator, {
+      Map<String, dynamic>? note,
+      HighlightColor color = HighlightColor.yellow,
+    }) {
       if (locator?['passage_id'] != id ||
           locator?['start'] is! int ||
           locator?['end'] is! int) {
@@ -2344,7 +2652,9 @@ class _SourceReaderState extends State<SourceReader>
       if (range == null) return;
       final from = (range.start - start).clamp(0, end! - start);
       final to = (range.end - start).clamp(0, end - start);
-      if (to > from) annotations.add(ReaderAnnotation(from, to, note: note));
+      if (to > from) {
+        annotations.add(ReaderAnnotation(from, to, note: note, color: color));
+      }
     }
 
     final spoken = spokenChunk;
@@ -2358,7 +2668,7 @@ class _SourceReaderState extends State<SourceReader>
       });
     }
     for (final h in highlights) {
-      addRange(h['locator_json']);
+      addRange(h['locator_json'], color: HighlightColor.parse(h['color']));
     }
     for (final n in notes) {
       addRange(
@@ -2374,17 +2684,25 @@ class _SourceReaderState extends State<SourceReader>
         final range = !selection.isValid || selection.isCollapsed
             ? null
             : display.selection(start + selection.start, start + selection.end);
-        setState(() {
-          selectedQuote = range?.quote;
-          selectedLocator = range == null
-              ? null
-              : {
-                  'passage_id': id,
-                  'start': range.start,
-                  'end': range.end,
-                  'content_hash': doc['content_hash'],
-                };
-        });
+        final wasSelected = selectedQuote != null;
+        selectedQuote = range?.quote;
+        selectedLocator = range == null
+            ? null
+            : {
+                'passage_id': id,
+                'start': range.start,
+                'end': range.end,
+                'content_hash': doc['content_hash'],
+              };
+        if (range == null) {
+          // Paint saved colors only after the native selection has finished.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && wasSelected && selectedQuote == null) {
+              setState(() {});
+            }
+          });
+        }
+        selectionRevision.value++;
       },
       style: readerPassageStyle(p),
       contextMenuBuilder: (context, state) {
@@ -2411,13 +2729,14 @@ class _SourceReaderState extends State<SourceReader>
                 });
               },
             ),
-            if (range != null)
+            if (range != null) ...[
               ...selectionAnnotationActions(range.quote, {
                 'passage_id': id,
                 'start': range.start,
                 'end': range.end,
                 'content_hash': doc['content_hash'],
               }),
+            ],
           ],
         );
       },
@@ -2450,20 +2769,23 @@ class _SourceReaderState extends State<SourceReader>
     String quote,
     Map<String, dynamic> locator,
   ) {
-    final alreadyHighlighted = highlights.any(
-      (h) =>
-          h['locator_json']['passage_id'] == locator['passage_id'] &&
-          h['locator_json']['start'] == locator['start'] &&
-          h['locator_json']['end'] == locator['end'],
-    );
+    final overlapping = overlappingHighlights(locator);
     return [
       ContextMenuButtonItem(
-        label: alreadyHighlighted
-            ? tr(context, "Remove highlight")
-            : tr(context, "Highlight"),
+        label: tr(
+          context,
+          overlapping.isEmpty ? 'Highlight' : 'Remove highlight',
+        ),
         onPressed: () {
           ContextMenuController.removeAny();
-          act(() => widget.repo.highlight(doc['id'], quote, locator));
+          queueHighlightWrite(
+            () => overlapping.isEmpty
+                ? widget.repo.saveHighlight(doc['id'], quote, locator)
+                : widget.repo.removeHighlights(
+                    doc['id'],
+                    overlapping.map((h) => h['id'] as int).toList(),
+                  ),
+          );
         },
       ),
       ContextMenuButtonItem(
@@ -2481,6 +2803,14 @@ class _SourceReaderState extends State<SourceReader>
                 ContextMenuController.removeAny();
                 speakNote(quote: quote, locator: locator);
               },
+      ),
+      ContextMenuButtonItem(
+        label: tr(context, 'Change highlight color'),
+        onPressed: () => chooseHighlightColor(locator),
+      ),
+      ContextMenuButtonItem(
+        label: tr(context, 'Translate selection'),
+        onPressed: () => translateSelectedText(quote),
       ),
     ];
   }
@@ -2735,20 +3065,7 @@ class _SourceReaderState extends State<SourceReader>
                   ListTile(
                     title: Text(tr(context, "Audio settings")),
                     leading: const Icon(Icons.settings_voice),
-                    onTap: () async {
-                      Navigator.pop(context);
-                      if (!listening) {
-                        setState(() {
-                          listening = true;
-                          listeningPassage = activePassage;
-                          listeningOffset = null;
-                        });
-                      }
-                      await WidgetsBinding.instance.endOfFrame;
-                      if (mounted) {
-                        await speechPlayerKey.currentState?.openSettings();
-                      }
-                    },
+                    onTap: openReaderAudioSettings,
                   ),
                   ReadingPreferencesPanel(store: widget.repo.store),
                   ListTile(
@@ -2819,6 +3136,10 @@ class _SourceReaderState extends State<SourceReader>
   }
 
   Future<void> changeReadingMode(String mode) async {
+    if ((translationRunning || translationViews.isNotEmpty) &&
+        mode != 'scroll') {
+      return;
+    }
     if (readerMode == mode) return;
     pauseVisualReading();
     final target = activePassage;
@@ -2887,13 +3208,6 @@ class _SourceReaderState extends State<SourceReader>
   );
 
   Widget buildReader(BuildContext context) {
-    final selectionActions = selectedQuote != null && selectedLocator != null
-        ? selectionAnnotationActions(
-            selectedQuote!,
-            Map<String, dynamic>.from(selectedLocator!),
-          )
-        : null;
-
     final notedPassages = notes
         .map(
           (n) =>
@@ -2909,7 +3223,12 @@ class _SourceReaderState extends State<SourceReader>
       endDrawer: noteDrawer(),
       endDrawerEnableOpenDragGesture: !pageMode,
       onEndDrawerChanged: (open) {
-        if (open) pauseVisualReading();
+        if (open) {
+          pauseVisualReading();
+          selectedQuote = null;
+          selectedLocator = null;
+          selectionRevision.value++;
+        }
         if (!open) unawaited(widget.repo.sync());
       },
       floatingActionButton: PopScope(
@@ -3056,50 +3375,177 @@ class _SourceReaderState extends State<SourceReader>
             ),
       backgroundColor: readerAppearance.surface(appDark),
       appBar: AppBar(
-        title: Text(doc['title'], maxLines: 1, overflow: TextOverflow.ellipsis),
-        actions: [
-          if (selectionActions != null)
-            for (var i = 0; i < selectionActions.length; i++)
-              IconButton(
-                tooltip: selectionActions[i].label,
-                icon: Icon(
-                  [
-                    Icons.highlight_outlined,
-                    Icons.edit_note_outlined,
-                    Icons.mic_none_outlined,
-                  ][i],
+        bottom: translationStatus == null
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(58),
+                child: Column(
+                  children: [
+                    if (translationRunning) const LinearProgressIndicator(),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Text(
+                              translationStatus!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          icon: Icon(
+                            translationOriginal
+                                ? Icons.translate
+                                : Icons.article_outlined,
+                          ),
+                          label: Text(
+                            tr(
+                              context,
+                              translationOriginal
+                                  ? 'Show translation'
+                                  : 'Show original',
+                            ),
+                          ),
+                          onPressed: () => setState(() {
+                            translationOriginal = !translationOriginal;
+                            selectedQuote = null;
+                            selectedLocator = null;
+                            listening = false;
+                          }),
+                        ),
+                        if (translationRunning)
+                          IconButton(
+                            tooltip: tr(context, 'Cancel'),
+                            icon: const Icon(Icons.stop),
+                            onPressed: () => setState(() {
+                              translationEpoch++;
+                              translationRunning = false;
+                              translationStatus = tr(
+                                context,
+                                'Translation stopped',
+                              );
+                            }),
+                          ),
+                        if (!translationRunning)
+                          IconButton(
+                            tooltip: tr(context, 'Close'),
+                            icon: const Icon(Icons.close),
+                            onPressed: () => setState(() {
+                              translationViews.clear();
+                              translationStatus = null;
+                              translationOriginal = false;
+                              selectedQuote = null;
+                              selectedLocator = null;
+                              listening = false;
+                            }),
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
-                onPressed: selectionActions[i].onPressed,
               ),
-          if (selectionActions == null) ...[
-            IconButton(
-              tooltip: tr(context, "Export document"),
-              icon: const Icon(Icons.file_download_outlined),
-              onPressed: () {
-                pauseVisualReading();
-                exportDocument(context, widget.repo, doc);
-              },
-            ),
-            IconButton(
-              tooltip: SpeechCopy().text('listen'),
-              icon: const Icon(Icons.headphones_outlined),
-              onPressed: () {
-                pauseVisualReading();
-                setState(() {
-                  listening = !listening;
-                  spokenChunk = null;
-                  listeningPassage =
-                      selectedLocator?['passage_id'] ?? activePassage;
-                  listeningOffset = selectedLocator?['start'];
-                });
-              },
-            ),
-            IconButton(
-              onPressed: readingSettings,
-              tooltip: tr(context, "Reading settings"),
-              icon: const Icon(Icons.settings_outlined),
-            ),
-          ],
+        title: ValueListenableBuilder<int>(
+          valueListenable: selectionRevision,
+          builder: (context, _, child) => selectedQuote == null
+              ? Text(doc['title'], maxLines: 1, overflow: TextOverflow.ellipsis)
+              : const SizedBox.shrink(),
+        ),
+        actions: [
+          ValueListenableBuilder<int>(
+            valueListenable: selectionRevision,
+            builder: (context, _, child) {
+              final quote = selectedQuote;
+              final locator = selectedLocator == null
+                  ? null
+                  : Map<String, dynamic>.from(selectedLocator!);
+              if (quote != null && locator != null) {
+                final actions = selectionAnnotationActions(quote, locator);
+                return SizedBox(
+                  width: (MediaQuery.sizeOf(context).width - 120).clamp(
+                    0.0,
+                    240.0,
+                  ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: tr(context, 'Copy'),
+                          constraints: const BoxConstraints.tightFor(width: 40),
+                          padding: const EdgeInsets.all(4),
+                          icon: const Icon(Icons.copy_outlined),
+                          onPressed: () {
+                            ContextMenuController.removeAny();
+                            Clipboard.setData(ClipboardData(text: quote));
+                          },
+                        ),
+                        for (var i = 0; i < actions.length; i++)
+                          IconButton(
+                            tooltip: actions[i].label,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 40,
+                            ),
+                            padding: const EdgeInsets.all(4),
+                            icon: Icon(
+                              [
+                                overlappingHighlights(locator).isEmpty
+                                    ? Icons.highlight_outlined
+                                    : Icons.delete_outline,
+                                Icons.edit_note_outlined,
+                                Icons.mic_none_outlined,
+                                Icons.palette_outlined,
+                                Icons.translate_outlined,
+                              ][i],
+                            ),
+                            onPressed: actions[i].onPressed,
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: tr(context, "Export document"),
+                    icon: const Icon(Icons.file_download_outlined),
+                    onPressed: () {
+                      pauseVisualReading();
+                      exportDocument(context, widget.repo, doc);
+                    },
+                  ),
+                  IconButton(
+                    tooltip: SpeechCopy().text('listen'),
+                    icon: const Icon(Icons.headphones_outlined),
+                    onPressed: () {
+                      pauseVisualReading();
+                      setState(() {
+                        listening = !listening;
+                        spokenChunk = null;
+                        listeningPassage =
+                            selectedLocator?['passage_id'] ?? activePassage;
+                        listeningOffset = selectedLocator?['start'];
+                      });
+                    },
+                  ),
+                  IconButton(
+                    tooltip: tr(context, 'Local translation'),
+                    icon: const Icon(Icons.translate),
+                    onPressed: translationRunning ? null : chooseTranslation,
+                  ),
+                ],
+              );
+            },
+          ),
+          IconButton(
+            onPressed: readingSettings,
+            tooltip: tr(context, "Reading settings"),
+            icon: const Icon(Icons.settings_outlined),
+          ),
         ],
       ),
       body: guidedMode
@@ -3603,6 +4049,33 @@ class _SourceReaderState extends State<SourceReader>
               ),
             ),
     );
+  }
+
+  Future<void> openReaderAudioSettings() async {
+    Navigator.of(context).pop();
+    if (!listening) {
+      setState(() {
+        listening = true;
+        listeningPassage = activePassage;
+        listeningOffset = null;
+      });
+    }
+    for (var attempt = 0; attempt < 12; attempt++) {
+      await WidgetsBinding.instance.endOfFrame;
+      final player = speechPlayerKey.currentState;
+      if (player != null) {
+        await player.openSettings();
+        return;
+      }
+      await Future<void>.delayed(Duration.zero);
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(SpeechCopy().text('audio_settings_unavailable')),
+        ),
+      );
+    }
   }
 
   Future<void> organize() async {

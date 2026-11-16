@@ -52,6 +52,10 @@ class SpeechCopy {
     "audio_error": "The microphone could not start. Check microphone access and try again.",
     "listen": "Listen offline",
     "voice": "Installed offline voice",
+    "voice_model": "Reading voice / model",
+    "audio_buffer": "Audio buffer",
+    "audio_settings_unavailable":
+        "Audio settings are still loading. Close this message and try again.",
     "language": "Speech language",
     "play": "Play",
     "pause": "Pause",

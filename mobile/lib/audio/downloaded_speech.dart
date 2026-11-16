@@ -10,7 +10,16 @@ import 'voice_pack_catalog.dart';
 import 'voice_pack_store.dart';
 import 'voice_synthesizer.dart';
 
+/// Number of generated chunks kept ahead of the currently playing chunk.
+/// Native file bridges mirror this value so pause/resume can keep preparing
+/// audio without accepting unbounded cache growth.
+const localAudioBufferAhead = 6;
+
 typedef OpenVoiceSynthesizer = Future<VoiceSynthesizer> Function(
+  String,
+  String,
+);
+typedef OpenSupertonicSynthesizer = Future<VoiceSynthesizer> Function(
   String,
   String,
 );
@@ -22,11 +31,13 @@ class DownloadedSpeech implements SpeechTransport {
     this.native,
     this.packs, {
     this.openSynthesizer = PiperSynthesizer.open,
+    this.openSupertonicSynthesizer = PiperSynthesizer.openSupertonic,
     Future<Directory> Function()? temporaryDirectory,
   }) : _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory;
   final SpeechTransport native;
   final VoicePackStore packs;
   final OpenVoiceSynthesizer openSynthesizer;
+  final OpenSupertonicSynthesizer openSupertonicSynthesizer;
   final Future<Directory> Function() _temporaryDirectory;
   Future<Directory>? _temporaryRoot;
   late final _events = StreamController<Map<String, dynamic>>.broadcast(
@@ -73,6 +84,21 @@ class DownloadedSpeech implements SpeechTransport {
     }, onError: _events.addError);
   }
 
+  void _publishBuffer(_LocalSession session) {
+    if (session.cancelled) return;
+    var through = session.index - 1;
+    while (session.files.containsKey(through + 1)) {
+      through++;
+    }
+    _events.add({
+      'type': 'buffer',
+      'session': session.id,
+      'index': session.index,
+      'bufferedThrough': through,
+      'bufferedTotal': session.chunks.length,
+    });
+  }
+
   @override
   Future<dynamic> call(String method, [Map<String, dynamic>? arguments]) async {
     final args = arguments ?? <String, dynamic>{};
@@ -91,7 +117,8 @@ class DownloadedSpeech implements SpeechTransport {
       final locale = args['locale'] as String?;
       return [
         for (final pack in packs.catalog)
-          if (packs.installed.containsKey(pack.id) &&
+          if (!pack.isSupertonic &&
+              packs.installed.containsKey(pack.id) &&
               (locale == null ||
                   locale.split('-').first == pack.locale.split('-').first))
             {
@@ -99,6 +126,17 @@ class DownloadedSpeech implements SpeechTransport {
               'name': '${pack.name} · Piper',
               'locale': pack.locale,
             },
+        for (final pack in packs.catalog)
+          if (pack.isSupertonic && packs.installed.containsKey(pack.id))
+            for (final style in supertonicVoices)
+              for (final language in supertonicLocales)
+                if (locale == null ||
+                    locale.split('-').first == language.split('-').first)
+                  {
+                    'id': 'local-supertonic:${style.id}',
+                    'name': '${style.name} · Supertonic',
+                    'locale': language,
+                  },
         ...system,
       ];
     }
@@ -107,8 +145,16 @@ class DownloadedSpeech implements SpeechTransport {
       _requestedSession = args['session'] as String;
       final voice = args['voice'];
       final pack = packs.catalog.where((p) => p.voiceId == voice).firstOrNull;
+      final style = supertonicVoices
+          .where((s) => voice == 'local-supertonic:${s.id}')
+          .firstOrNull;
+      final supertonicPack = style == null
+          ? null
+          : packs.catalog.where((p) => p.isSupertonic).firstOrNull;
       // Serialize model lifetimes, including rapid voice/seek changes.
-      final result = _transition.then((_) => _start(args, pack, ticket));
+      final result = _transition.then(
+        (_) => _start(args, pack ?? supertonicPack, style, ticket),
+      );
       _transition = result.catchError((Object _) {});
       return result;
     }
@@ -136,6 +182,7 @@ class DownloadedSpeech implements SpeechTransport {
   Future<void> _start(
     Map<String, dynamic> args,
     VoicePack? pack,
+    VoiceReference? style,
     int ticket,
   ) async {
     if (ticket != _epoch) return;
@@ -148,7 +195,7 @@ class DownloadedSpeech implements SpeechTransport {
     }
     if (ticket != _epoch) return;
     if (pack == null) {
-      if ((args['voice'] as String).startsWith('local-piper:')) {
+      if ((args['voice'] as String).startsWith('local-')) {
         throw PlatformException(code: 'playback_assets');
       }
       await native.call('listen', args);
@@ -157,9 +204,13 @@ class DownloadedSpeech implements SpeechTransport {
     await packs.load();
     if (ticket != _epoch) return;
     final directory = packs.installed[pack.id];
-    if (directory == null ||
-        packs.active == pack.id ||
-        args['locale'] != pack.locale) {
+    final locale = args['locale'] as String;
+    final localeSupported = pack.isSupertonic
+        ? supertonicLocales.any(
+            (v) => v.split('-').first == locale.split('-').first,
+          )
+        : locale == pack.locale;
+    if (directory == null || packs.active == pack.id || !localeSupported) {
       throw PlatformException(code: 'playback_assets');
     }
     final chunks = (args['chunks'] as List).cast<String>();
@@ -184,7 +235,7 @@ class DownloadedSpeech implements SpeechTransport {
           'session': session.id,
           'count': chunks.length,
           'index': session.index,
-          'voice': pack.voiceId,
+          'voice': args['voice'],
           'rate': session.rate,
           'sleepMinutes': args['sleepMinutes'],
         });
@@ -194,7 +245,14 @@ class DownloadedSpeech implements SpeechTransport {
               'reading-voice-',
             );
         if (session.cancelled) return;
-        session.synthesizer = await openSynthesizer(directory, pack.model);
+        session.synthesizer = pack.isSupertonic
+            ? await openSupertonicSynthesizer(
+                directory,
+                locale.split('-').first,
+              )
+            : await openSynthesizer(directory, pack.model);
+        session.style = style;
+        session.language = locale.split('-').first;
         if (session.cancelled) return;
         final first = session.index;
         await _generate(session, first);
@@ -204,6 +262,7 @@ class DownloadedSpeech implements SpeechTransport {
           'index': first,
           'path': session.files[first],
         });
+        _publishBuffer(session);
       }();
       await session.work;
       session.pumping = false;
@@ -239,7 +298,7 @@ class DownloadedSpeech implements SpeechTransport {
       try {
         while (!session.cancelled) {
           final current = session.index;
-          final end = session.paused ? current : current + 2;
+          final end = current + localAudioBufferAhead;
           final needed = [
             for (var i = current; i <= end && i < session.chunks.length; i++)
               if (!session.files.containsKey(i)) i,
@@ -249,13 +308,15 @@ class DownloadedSpeech implements SpeechTransport {
           await _generate(session, next);
           if (session.cancelled) break;
           // A lock-screen seek can change the desired window during synthesis.
-          if (next >= session.index && next <= session.index + 2) {
+          if (next >= session.index &&
+              next <= session.index + localAudioBufferAhead) {
             await native.call('audioFile', {
               'session': session.id,
               'index': next,
               'path': session.files[next],
             });
           }
+          _publishBuffer(session);
           await _prune(session);
         }
       } catch (_) {
@@ -283,10 +344,12 @@ class DownloadedSpeech implements SpeechTransport {
 
   Future<void> _generate(_LocalSession session, int index) async {
     final filename = p.join(session.directory!.path, '$index.wav');
-    await session.synthesizer!.generate(
+    await session.synthesizer!.generateWithOptions(
       session.chunks[index],
       filename,
       session.rate,
+      speakerId: session.style?.speakerId ?? 0,
+      language: session.style == null ? null : session.language,
     );
     session.files[index] = filename;
   }
@@ -309,7 +372,7 @@ class DownloadedSpeech implements SpeechTransport {
 
   Future<void> _prune(_LocalSession session) async {
     for (final index in session.files.keys.toList()) {
-      if (index < session.index || index > session.index + 2) {
+      if (index < session.index || index > session.index + localAudioBufferAhead) {
         final path = session.files.remove(index)!;
         final file = File(path);
         try {
@@ -357,6 +420,8 @@ class _LocalSession {
   bool cancelled = false, pumping = false, paused = false;
   Directory? directory;
   VoiceSynthesizer? synthesizer;
+  VoiceReference? style;
+  String? language;
   final files = <int, String>{};
   Future<void> work = Future.value();
   Future<void>? closing;

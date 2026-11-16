@@ -119,7 +119,8 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
       cancelDictation(); stop()
       guard let count = args["count"] as? Int, count > 0,
             let token = args["session"] as? String,
-            let identifier = args["voice"] as? String, identifier.hasPrefix("local-piper:") else { result(failure()); return }
+            let identifier = args["voice"] as? String,
+            (identifier.hasPrefix("local-piper:") || identifier.hasPrefix("local-supertonic:")) else { result(failure()); return }
       fileMode = true; fileCount = count; session = token
       index = max(0, min(count - 1, args["index"] as? Int ?? 0))
       rate = max(0.75, min(2, (args["rate"] as? NSNumber)?.floatValue ?? 1)); paused = false
@@ -131,7 +132,7 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
       } catch { stop(); result(failure()) }
     case "audioFile":
       if fileMode, args["session"] as? String == session,
-         let position = args["index"] as? Int, position >= index, position <= min(index + 2, fileCount - 1),
+         let position = args["index"] as? Int, position >= index, position <= min(index + 6, fileCount - 1),
          let path = args["path"] as? String, validAudioPath(path) {
         audioFiles[position] = path
         if position == index && filePlayer == nil && !paused { speak() }
@@ -246,7 +247,7 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
   private func playFile() {
     guard session != nil, !paused, index < fileCount else { return }
     clearFilePlayer()
-    audioFiles = audioFiles.filter { $0.key >= index && $0.key <= index + 2 }
+    audioFiles = audioFiles.filter { $0.key >= index && $0.key <= index + 6 }
     guard let path = audioFiles[index], validAudioPath(path) else {
       preparationTask = UIApplication.shared.beginBackgroundTask(withName: "Local voice preparation") { [weak self] in
         DispatchQueue.main.async {

@@ -76,10 +76,7 @@ class VoicePackStore extends ChangeNotifier {
             break;
           }
         }
-        if (!valid ||
-            !files.containsKey('${pack.directory}/${pack.model}') ||
-            !files.containsKey('${pack.directory}/tokens.txt') ||
-            !files.containsKey('${pack.directory}/espeak-ng-data/phontab')) {
+        if (!valid || !_hasRequiredFiles(pack, files)) {
           continue;
         }
         installed[pack.id] = p.join(dir.path, pack.directory);
@@ -265,7 +262,7 @@ Future<Map<String, dynamic>> unpackVoicePack(
       input,
       tarOutput,
       verify: true,
-      maxOutputSize: VoicePack.maxInstalledBytes,
+      maxOutputSize: pack.maxInstalledBytes,
     )) {
       throw const FormatException('Invalid compressed voice');
     }
@@ -293,7 +290,7 @@ Future<Map<String, dynamic>> unpackVoicePack(
           throw const FormatException('Invalid voice archive entry');
         }
         total += entry.size;
-        if (total > VoicePack.maxInstalledBytes) {
+        if (total > pack.maxInstalledBytes) {
           throw const FormatException('Voice expands too far');
         }
         final destination = p.join(stage, name);
@@ -315,16 +312,52 @@ Future<Map<String, dynamic>> unpackVoicePack(
     tarInput.closeSync();
   }
   await File(tarPath).delete();
-  for (final essential in [
-    pack.model,
-    'tokens.txt',
-    'MODEL_CARD',
-    'espeak-ng-data/phontab',
-    'espeak-ng-data/phondata',
-  ]) {
+  final essentials = pack.isSupertonic
+      ? [
+          'duration_predictor.int8.onnx',
+          'text_encoder.int8.onnx',
+          'vector_estimator.int8.onnx',
+          'vocoder.int8.onnx',
+          'tts.json',
+          'unicode_indexer.bin',
+          'voice.bin',
+          'LICENSE',
+        ]
+      : [
+          pack.model,
+          'tokens.txt',
+          'MODEL_CARD',
+          'espeak-ng-data/phontab',
+          'espeak-ng-data/phondata',
+        ];
+  for (final essential in essentials) {
     if ((files['${pack.directory}/$essential'] ?? 0) <= 0) {
       throw const FormatException('Incomplete voice pack');
     }
   }
   return {'version': 1, 'sha256': pack.sha256, 'bytes': total, 'files': files};
+}
+
+bool _hasRequiredFiles(VoicePack pack, Map files) {
+  final essentials = pack.isSupertonic
+      ? [
+          'duration_predictor.int8.onnx',
+          'text_encoder.int8.onnx',
+          'vector_estimator.int8.onnx',
+          'vocoder.int8.onnx',
+          'tts.json',
+          'unicode_indexer.bin',
+          'voice.bin',
+          'LICENSE',
+        ]
+      : [
+          pack.model,
+          'tokens.txt',
+          'MODEL_CARD',
+          'espeak-ng-data/phontab',
+          'espeak-ng-data/phondata',
+        ];
+  return essentials.every(
+    (name) => (files['${pack.directory}/$name'] ?? 0) > 0,
+  );
 }

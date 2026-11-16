@@ -1,5 +1,16 @@
 # Readers and progress
 
+## Native selection and explicit highlight colors — 2026-11-16
+
+Native text selection remains available while the header offers Copy, Highlight,
+written note, dictated note and color icons. Selecting/releasing or choosing a
+future color saves no highlight: Highlight requires an explicit click. On saved
+ranges, a trash icon removes the intersected highlights and the palette changes
+their color. The chosen color persists for future highlights across books/reopens.
+This supersedes the November 14 shortcut behavior. See [contracts, implementation,
+validation and limits](annotations.md#native-selection-explicit-highlights-and-persistent-colors--2026-11-16).
+
+
 ## Selection header shortcuts — 2026-11-14
 
 Selecting extracted text temporarily replaces Export, Listen and Reading settings

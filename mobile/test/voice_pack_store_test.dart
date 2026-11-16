@@ -201,16 +201,17 @@ void main() {
   );
 
   test('catalog covers four languages with unique immutable voice IDs', () {
-    expect(voicePacks.map((p) => p.locale).toSet(), {
-      'it-IT',
-      'es-ES',
-      'ca-ES',
-      'en-US',
-    });
+    expect(
+      voicePacks.where((p) => !p.isSupertonic).map((p) => p.locale).toSet(),
+      {'it-IT', 'es-ES', 'ca-ES', 'en-US'},
+    );
     expect(voicePacks.map((p) => p.voiceId).toSet().length, voicePacks.length);
     for (final pack in voicePacks) {
       expect(pack.sha256, matches(RegExp(r'^[a-f0-9]{64}$')));
-      expect(pack.downloadBytes, lessThan(24 * 1000 * 1000));
+      expect(
+        pack.downloadBytes,
+        lessThan(pack.isSupertonic ? 140 * 1000 * 1000 : 24 * 1000 * 1000),
+      );
       expect(pack.url.scheme, 'https');
       expect(pack.url.host, 'github.com');
     }

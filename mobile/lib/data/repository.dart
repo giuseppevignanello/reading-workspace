@@ -7,6 +7,7 @@ import '../audio/native_speech.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'store.dart';
+import 'highlight_color.dart';
 import 'api.dart';
 import 'mode.dart';
 import 'local_content.dart';
@@ -751,17 +752,122 @@ class WorkspaceRepository {
       });
       return;
     }
+    await saveHighlight(documentId, text, locator);
+  }
+
+  /// Idempotent creation: repeating a selection never toggles an existing mark.
+  Future<void> saveHighlight(
+    int documentId,
+    String text,
+    Map<String, dynamic> locator,
+  ) async {
+    editable();
+    final document = await store.get('documents', documentId);
+    final passage = (document?['passages'] as List? ?? [])
+        .where((p) => p['id'] == locator['passage_id'])
+        .firstOrNull;
+    final start = locator['start'], end = locator['end'];
+    final runes = (passage?['text'] as String? ?? '').runes.toList();
+    if (document == null ||
+        document['deleted_at'] != null ||
+        start is! int ||
+        end is! int ||
+        start < 0 ||
+        end <= start ||
+        end > runes.length ||
+        String.fromCharCodes(runes.sublist(start, end)) != text ||
+        (locator['content_hash'] != null &&
+            locator['content_hash'] != document['content_hash'])) {
+      throw ArgumentError('Selection does not match the source.');
+    }
+    final existing = (await store.all('highlights')).any(
+      (h) =>
+          h['document_id'] == documentId &&
+          h['deleted_at'] == null &&
+          h['metadata_json']?['removed'] != true &&
+          h['locator_json']['passage_id'] == locator['passage_id'] &&
+          h['locator_json']['start'] == start &&
+          h['locator_json']['end'] == end,
+    );
+    if (existing) return;
+    final color = HighlightColor.parse(
+      await store.meta(HighlightColor.preferenceKey),
+    );
     final payload = {
       'document_id': documentId,
       'selected_text': text,
       'locator_json': locator,
-      'color': 'yellow',
+      'color': color.name,
     };
     await stage('create_highlight', 'highlights', {
       'id': temporaryId(),
       ...payload,
       'version': 1,
     }, payload);
+  }
+
+  Future<void> setHighlightColor(
+    int documentId,
+    List<int> ids,
+    HighlightColor color,
+  ) => _changeHighlights(documentId, ids, color: color);
+
+  Future<void> removeHighlights(int documentId, List<int> ids) =>
+      _changeHighlights(documentId, ids, remove: true);
+
+  Future<void> _changeHighlights(
+    int documentId,
+    List<int> ids, {
+    HighlightColor? color,
+    bool remove = false,
+  }) async {
+    editable();
+    if (ids.isNotEmpty) await invalidateSnapshot();
+    await store.db.transaction((tx) async {
+      // Read current versions inside the transaction; never overwrite a stale copy.
+      final records = <Map<String, dynamic>>[];
+      for (final id in ids.toSet()) {
+        final rows = await tx.query(
+          'records',
+          where: 'entity=? AND id=?',
+          whereArgs: ['highlights', id],
+        );
+        if (rows.isEmpty) {
+          throw StateError('This highlight changed. Select it again.');
+        }
+        final h = jsonDecode(
+          rows.single['payload'] as String,
+        ) as Map<String, dynamic>;
+        if (h['document_id'] != documentId ||
+            h['deleted_at'] != null ||
+            h['metadata_json']?['removed'] == true) {
+          throw StateError('This highlight changed. Select it again.');
+        }
+        records.add(h);
+      }
+      for (final h in records) {
+        await store.writeRecord(tx, 'highlights', {
+          ...h,
+          'version': (h['version'] as int? ?? 0) + 1,
+          'local_dirty': true,
+          if (color != null) 'color': color.name,
+          if (remove)
+            'metadata_json': {...?h['metadata_json'] as Map?, 'removed': true},
+        });
+      }
+      if (color != null) {
+        await tx.insert('metadata', {
+          'key': HighlightColor.preferenceKey,
+          'value': color.name,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      if (records.isNotEmpty) {
+        await tx.insert('metadata', {
+          'key': 'dirty',
+          'value': 'true',
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
   }
 
   Future<void> progress(int documentId, String passage, double value) async {

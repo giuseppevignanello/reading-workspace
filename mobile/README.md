@@ -1,5 +1,13 @@
 # Reading Workspace Mobile
 
+Local translation is available from the reader's translation icon, using
+Mozilla Marian/Bergamot sentence models for English, Italian, Catalan and
+Spanish. Translation appears progressively; the original remains accessible
+and annotations keep their original source anchors. Missing models download
+only after explicit action. Android API 28+ is required. The 4 GB RAM target
+and translation quality still require physical-device acceptance. See
+[translation behavior](docs/features/ai.md#local-translation--2026-11-16).
+
 Audio waits now appear in a contrasting bordered panel above the player controls,
 with animated progress for offline voice discovery and playback preparation. The
 panel reserves space below the text so reading stays available. See
@@ -41,6 +49,11 @@ inference and playback stay on the phone. Voices can be removed independently.
 OS voices remain available; dictation assets are separate. See [audio behavior,
 validation and limits](docs/features/audio.md) and [decision 039](docs/decisions/039-downloadable-local-reading-voices.md).
 
+The optional Supertonic 3 int8 pack exposes the original numeric speaker
+references (`sid 0` through `sid 9`) across the same four languages from one
+shared roughly 129 MB archive. Four GB Android/iOS behavior remains a
+device-validation target. See [numeric speaker references](docs/features/audio.md#supertonic-numeric-speaker-references--2026-11-16).
+
 Document export filenames omit an existing source extension before adding the chosen output extension. Android verifies saved bytes and retries a mismatched write once; see [export behavior and limits](docs/features/document-export.md).
 
 Independent Flutter application for Android/iOS. This folder can become a separate repository. Builds and tests require only this folder and Flutter; no backend, web project, API URL, account or subscription is required.
@@ -65,7 +78,9 @@ Startup reopens the previous local SQLite workspace, including existing installa
 
 Backups include the active workspace's saved records, originals, annotations, stable identities, positions, recovery data, theme/audio preferences and pending shared links. Import opens a separate local workspace and preserves the previous one. Older v1 ZIP exports are supported with the data they originally contained. ZIPs are readable, limited to 256 MiB, and contain saved state only. See [local backup](docs/features/local-backup.md) for the format, checks and limitations. Previously retained workspaces can be exported separately.
 
-Android requires the platform SDK matching `android/app/build.gradle.kts`. iOS requires Xcode, signing and the app group for Runner/ShareExtension. `configure-ios-share.rb` resolves its own project directory. Native signing, real-device speech/share behavior and store acceptance must be checked separately.
+Android and iOS require the platform toolchains and signing setup described in
+the development documentation. Native signing, real-device speech/share
+behavior and store acceptance must be checked separately.
 
 For missing Android command-line tools, SDK licenses, Xcode or CocoaPods, see
 [Mac development setup](docs/macos-setup.md). Package-update notices from

@@ -40,6 +40,15 @@ class TestSynthesizer implements VoiceSynthesizer {
   }
 
   @override
+  Future<void> generateWithOptions(
+    String text,
+    String filename,
+    double speed, {
+    int speakerId = 0,
+    String? language,
+  }) => generate(text, filename, speed);
+
+  @override
   Future<void> close() async {
     closing = true;
     await closeGate?.future;
@@ -128,11 +137,56 @@ void main() {
     audio.dispose();
   });
 
+  test(
+    'Supertonic exposes numeric speaker references per language and opens the shared model',
+    () async {
+      final superPack = voicePacks.singleWhere((p) => p.isSupertonic);
+      final superPacks = VoicePackStore(
+        root: () async => root,
+        catalog: [superPack],
+      );
+      await superPacks.load();
+      superPacks.installed[superPack.id] = root.path;
+      final opened = <String>[];
+      final local = DownloadedSpeech(
+        bridge,
+        superPacks,
+        temporaryDirectory: () async => root,
+        openSupertonicSynthesizer: (directory, language) async {
+          opened.add('$directory:$language');
+          final worker = TestSynthesizer();
+          workers.add(worker);
+          return worker;
+        },
+      );
+      final localSubscription = local.events.listen((_) {});
+      final voices = await local.call('voices', {'locale': 'it-IT'}) as List;
+      expect(voices, hasLength(supertonicVoices.length));
+      expect(
+        voices.map((v) => (v as Map)['id']),
+        contains('local-supertonic:sid-5'),
+      );
+      await local.call('listen', {
+        'session': 'numeric-speaker-session',
+        'voice': 'local-supertonic:sid-5',
+        'locale': 'it-IT',
+        'chunks': ['Una frase.'],
+        'index': 0,
+        'rate': 1.0,
+        'sleepMinutes': 0,
+      });
+      await eventually(() => opened.single.endsWith(':it'));
+      expect(bridge.calls.any((c) => c.method == 'audioFile'), isTrue);
+      await local.call('stopAll');
+      await localSubscription.cancel();
+    },
+  );
+
   test('native audio waits become session-scoped preparation events', () async {
     final events = <Map<String, dynamic>>[];
     final listener = speech.events.listen(events.add);
     await speech.call('listen', request('waiting'));
-    await eventually(() => workers.single.generated.length == 3);
+    await eventually(() => workers.single.generated.length == 7);
     bridge.stream.add({
       'type': 'audioRequest',
       'session': 'waiting',
@@ -163,9 +217,9 @@ void main() {
   test('lookahead is bounded, native receives paths only, seek regenerates and stop cleans PCM', () async {
     await speech.call('listen', request('one'));
     await eventually(
-      () => bridge.calls.where((c) => c.method == 'audioFile').length == 3,
+      () => bridge.calls.where((c) => c.method == 'audioFile').length == 7,
     );
-    expect(workers.single.generated.length, 3);
+    expect(workers.single.generated.length, 7);
     final start = bridge.calls.singleWhere((c) => c.method == 'listenFiles');
     expect(start.args.containsKey('chunks'), isFalse);
     expect(
@@ -177,10 +231,10 @@ void main() {
         bridge.calls.firstWhere((c) => c.method == 'audioFile').args['path']
             as String;
     await eventually(
-      () => bridge.calls.where((c) => c.method == 'audioFile').length == 6,
+      () => bridge.calls.where((c) => c.method == 'audioFile').length == 10,
     );
     await eventually(() => File(firstFile).parent.listSync().length == 3);
-    expect(workers.single.generated.skip(3), [
+    expect(workers.single.generated.skip(7), [
       'Sentence 7.',
       'Sentence 8.',
       'Sentence 9.',

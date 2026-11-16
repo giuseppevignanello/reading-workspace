@@ -11,6 +11,7 @@ class StartupTransport implements SpeechTransport {
   final stream = StreamController<Map<String, dynamic>>.broadcast(sync: true);
   final starts = <Map<String, dynamic>>[];
   final stopped = <String>[];
+  final commands = <String>[];
   Completer<void> ready = Completer<void>();
   final cleanup = Completer<void>();
   bool delayCleanup = false;
@@ -28,6 +29,8 @@ class StartupTransport implements SpeechTransport {
       stopped.add(session);
       stream.add({'type': 'stopped', 'session': session});
       if (delayCleanup) await cleanup.future;
+    } else {
+      commands.add(method);
     }
   }
 
@@ -133,6 +136,35 @@ void main() {
     transport.emit('playing');
     expect(audio.state, ListeningState.failed);
     expect(audio.error, 'playback_output');
+    await cleanup();
+  });
+
+  testWidgets('buffer events expose prepared audio progress', (tester) async {
+    initialize();
+    transport.ready.complete();
+    await audio.start(voice: localVoice, rate: 1);
+    transport.stream.add({
+      'type': 'buffer',
+      'session': transport.starts.single['session'],
+      'index': 0,
+      'bufferedThrough': 6,
+      'bufferedTotal': 20,
+    });
+    expect(audio.bufferedThrough, 6);
+    expect(audio.bufferedTotal, 20);
+    expect(audio.bufferFraction, closeTo(.35, .001));
+    await cleanup();
+  });
+
+  testWidgets('resume keeps the existing prepared session', (tester) async {
+    initialize();
+    transport.ready.complete();
+    await audio.start(voice: localVoice, rate: 1);
+    transport.emit('playing');
+    transport.emit('paused');
+    await audio.command('resume');
+    expect(transport.commands, contains('resume'));
+    expect(transport.starts, hasLength(1));
     await cleanup();
   });
 }

@@ -1,3 +1,5 @@
+import '../data/local_translation.dart';
+
 typedef SourceTextRange = ({int start, int end});
 
 /// A display-only view of a passage. Annotation ranges always address [source].
@@ -8,6 +10,15 @@ class ReaderText {
   final List<int> _ends;
 
   ReaderText._(this.source, this.text, this._starts, this._ends);
+
+  factory ReaderText.translated(String source, List<TranslatedRange> ranges) {
+    final starts = <int>[], ends = <int>[];
+    for (final range in ranges) {
+      starts.addAll(List.filled(range.text.length, range.start));
+      ends.addAll(List.filled(range.text.length, range.end));
+    }
+    return ReaderText._(source, ranges.map((r) => r.text).join(), starts, ends);
+  }
 
   factory ReaderText(
     String source, {
