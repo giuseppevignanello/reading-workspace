@@ -40,6 +40,44 @@ public class NativeShareInboxTest {
         inbox.acknowledge(receipt.get("id"));
     }
 
+    @Test public void viewCopiesOriginalBeforeGrantExpiresAndAckCleansOnlyItsCopy() throws Exception {
+        android.content.Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        java.io.File source = java.io.File.createTempFile("reading-", ".TXT", context.getCacheDir());
+        byte[] original = "Café 😀 original".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            try (java.io.FileOutputStream output = new java.io.FileOutputStream(source)) { output.write(original); }
+            NativeShareInbox inbox = inbox(context);
+            assertTrue(inbox.retain(new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(android.net.Uri.fromFile(source), "text/plain")));
+            List<Map<String, String>> pending = inbox.pending();
+            Map<String, String> receipt = pending.get(pending.size() - 1);
+            java.io.File copy = new java.io.File(receipt.get("path"));
+            assertNotEquals(source.getAbsolutePath(), copy.getAbsolutePath());
+            assertEquals(source.getName(), receipt.get("filename"));
+            assertArrayEquals(original, java.nio.file.Files.readAllBytes(copy.toPath()));
+            assertTrue(source.delete()); // original no longer needs to be accessible
+            assertArrayEquals(original, java.nio.file.Files.readAllBytes(copy.toPath()));
+            inbox(context).acknowledge(receipt.get("id"));
+            assertFalse(copy.exists());
+        } finally { source.delete(); }
+    }
+
+    @Test public void supportedMimeTypesResolveForContentUrisWithoutBecomingBrowserHandler() {
+        android.content.Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        for (String mime : new String[] {"text/plain", "application/pdf", "application/epub+zip",
+                "application/x-mobipocket-ebook"}) {
+            Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(
+                    android.net.Uri.parse("content://example.provider/document/book"), mime)
+                    .setPackage(context.getPackageName());
+            assertFalse(context.getPackageManager().queryIntentActivities(view,
+                    android.content.pm.PackageManager.MATCH_DEFAULT_ONLY).isEmpty());
+        }
+        assertTrue(context.getPackageManager().queryIntentActivities(
+                new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com"))
+                    .setPackage(context.getPackageName()),
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY).isEmpty());
+    }
+
     private Intent share(String text) {
         return new Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, text);

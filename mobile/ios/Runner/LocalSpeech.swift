@@ -17,6 +17,8 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
   private var fileCount = 0
   private var audioFiles: [Int: String] = [:]
   private var filePlayer: AVAudioPlayer?
+  private var preparedPlayer: AVAudioPlayer?
+  private var preparedIndex: Int?
   private var fileTimeout: Timer?
   private var preparationTask: UIBackgroundTaskIdentifier = .invalid
   private var index = 0
@@ -74,7 +76,7 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
     guard let session = session else { return }
     sink?(["type": type, "session": session, "index": index].merging(extra) { _, new in new })
     if type == "playing" || type == "paused" {
-      MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: "Reading Workspace", MPNowPlayingInfoPropertyPlaybackRate: type == "playing" ? rate : 0]
+      MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: "Quolivra", MPNowPlayingInfoPropertyPlaybackRate: type == "playing" ? rate : 0]
       MPNowPlayingInfoCenter.default().playbackState = type == "playing" ? .playing : .paused
     }
   }
@@ -136,6 +138,7 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
          let path = args["path"] as? String, validAudioPath(path) {
         audioFiles[position] = path
         if position == index && filePlayer == nil && !paused { speak() }
+        else { prepareNextFile() }
       }
       result(nil)
     case "pause":
@@ -238,6 +241,7 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
     return size.intValue > 44 && size.intValue <= 8_000_000
   }
   private func clearFilePlayer() {
+    preparedPlayer?.stop(); preparedPlayer = nil; preparedIndex = nil
     fileTimeout?.invalidate(); fileTimeout = nil
     filePlayer?.delegate = nil; filePlayer?.stop(); filePlayer = nil
     if preparationTask != .invalid {
@@ -246,6 +250,8 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
   }
   private func playFile() {
     guard session != nil, !paused, index < fileCount else { return }
+    let ready = preparedIndex == index ? preparedPlayer : nil
+    preparedPlayer = nil; preparedIndex = nil
     clearFilePlayer()
     audioFiles = audioFiles.filter { $0.key >= index && $0.key <= index + 6 }
     guard let path = audioFiles[index], validAudioPath(path) else {
@@ -262,15 +268,23 @@ final class LocalSpeech: NSObject, FlutterStreamHandler, AVSpeechSynthesizerDele
       return
     }
     do {
-      let player = try AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))
+      let player = try ready ?? AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))
       filePlayer = player; player.delegate = self
       guard player.play() else { throw NSError(domain: "LocalSpeech", code: 3) }
       emit("playing")
+      prepareNextFile()
     } catch { emit("error", ["reason": "playback_output"]); stop(notify: false) }
+  }
+  private func prepareNextFile() {
+    guard filePlayer != nil, preparedPlayer == nil, index + 1 < fileCount,
+          let path = audioFiles[index + 1], validAudioPath(path) else { return }
+    if let next = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: path)), next.prepareToPlay() {
+      preparedPlayer = next; preparedIndex = index + 1
+    }
   }
   func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
     guard player === filePlayer, session != nil, !paused else { return }
-    clearFilePlayer()
+    filePlayer?.delegate = nil; filePlayer = nil
     if !flag { emit("error", ["reason": "playback_output"]); stop(notify: false); return }
     if index + 1 < fileCount { index += 1; speak() }
     else { emit("completed"); stop(notify: false) }

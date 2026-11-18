@@ -31,6 +31,9 @@ object SpeechPlayback {
     private var fileCount = 0
     private val audioFiles = mutableMapOf<Int, String>()
     private var player: MediaPlayer? = null
+    private var preparedPlayer: MediaPlayer? = null
+    private var preparedIndex = -1
+    private var nextReady = false
     private var waitingForFile: Runnable? = null
     private var index = 0
     private var generation = 0
@@ -194,13 +197,17 @@ object SpeechPlayback {
         if (position !in index..minOf(index + 6, fileCount - 1)) return
         audioFiles[position] = validatedAudioPath(args["path"] as String)
         if (position == index && player == null && !paused) speak()
+        else prepareNextFile()
     }
     private fun clearPlayer() {
+        preparedPlayer?.release(); preparedPlayer = null; preparedIndex = -1; nextReady = false
         waitingForFile?.let { main.removeCallbacks(it) }; waitingForFile = null
         player?.let { it.setOnCompletionListener(null); it.setOnErrorListener(null); it.release() }
         player = null
     }
     private fun playFile() {
+        val ready = if (preparedIndex == index && nextReady) preparedPlayer else null
+        if (ready != null) { preparedPlayer = null; preparedIndex = -1; nextReady = false }
         clearPlayer()
         audioFiles.keys.toList().filter { it < index || it > index + 6 }.forEach { audioFiles.remove(it) }
         val path = audioFiles[index]
@@ -218,17 +225,19 @@ object SpeechPlayback {
         }
         val expected = utteranceId()
         try {
-            val media = MediaPlayer(); player = media
-            media.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            media.setDataSource(path)
+            val media = ready ?: MediaPlayer(); player = media
+            if (ready == null) {
+                media.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                media.setDataSource(path)
+            }
             media.setOnPreparedListener {
                 if (player !== it || paused || utteranceId() != expected) return@setOnPreparedListener
-                it.start(); utteranceStarted = true; event("playing")
+                it.start(); utteranceStarted = true; event("playing"); prepareNextFile()
             }
             media.setOnCompletionListener {
                 if (player !== it || paused || utteranceId() != expected) return@setOnCompletionListener
-                clearPlayer()
+                it.setOnCompletionListener(null); it.setOnErrorListener(null); it.release(); player = null
                 if (index + 1 < fileCount) { index++; speak() }
                 else { event("completed"); stopInternal() }
             }
@@ -236,8 +245,31 @@ object SpeechPlayback {
                 if (utteranceId() == expected) fail("playback_output", "local_audio")
                 true
             }
-            media.prepareAsync()
+            if (ready != null) {
+                media.start(); utteranceStarted = true; event("playing"); prepareNextFile()
+            } else media.prepareAsync()
         } catch (_: Exception) { fail("playback_output", "local_audio") }
+    }
+    private fun prepareNextFile() {
+        if (!fileMode || paused || player == null || preparedPlayer != null || index + 1 >= fileCount) return
+        val path = audioFiles[index + 1] ?: return
+        val next = MediaPlayer()
+        try {
+            preparedPlayer = next; preparedIndex = index + 1; nextReady = false
+            next.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            next.setDataSource(path)
+            next.setOnPreparedListener { if (preparedPlayer === it) nextReady = true }
+            next.setOnErrorListener { media, _, _ ->
+                if (preparedPlayer === media) {
+                    preparedPlayer = null; preparedIndex = -1; nextReady = false; media.release()
+                }
+                true
+            }
+            next.prepareAsync()
+        } catch (_: Exception) {
+            next.release(); preparedPlayer = null; preparedIndex = -1; nextReady = false
+        }
     }
     private fun queue(tts: TextToSpeech) = object : SpeechQueue.Port<Voice> {
         override fun stop() { tts.stop() }
@@ -317,7 +349,7 @@ object SpeechPlayback {
         // the display is off; never hold this lock during dictation or pause.
         if (playbackWakeLock == null) {
             playbackWakeLock = (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ReadingWorkspace:LocalSpeech")
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Quolivra:LocalSpeech")
                 .apply { setReferenceCounted(false) }
         }
         playbackWakeLock?.acquire(10 * 60_000L)
@@ -416,7 +448,7 @@ class SpeechPlaybackService : Service() {
     }
     override fun onCreate() {
         super.onCreate(); current = this
-        media = MediaSession(this, "Reading Workspace")
+        media = MediaSession(this, "Quolivra")
         media.setCallback(object : MediaSession.Callback() {
             override fun onPlay() { SpeechPlayback.resume() }
             override fun onPause() { SpeechPlayback.pause() }
@@ -445,7 +477,7 @@ class SpeechPlaybackService : Service() {
             .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f).build())
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "local_reading") else { @Suppress("DEPRECATION") Notification.Builder(this) }
         fun action(name: String) = PendingIntent.getService(this, name.hashCode(), Intent(this, SpeechPlaybackService::class.java).setAction(name), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = builder.setContentTitle("Reading Workspace").setContentText(getString(R.string.speech_listening))
+        val notification = builder.setContentTitle("Quolivra").setContentText(getString(R.string.speech_listening))
             .setSmallIcon(android.R.drawable.ic_media_play).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setStyle(Notification.MediaStyle().setMediaSession(media.sessionToken).setShowActionsInCompactView(0))
             .addAction(Notification.Action.Builder(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play, getString(if (playing) R.string.speech_pause else R.string.speech_resume), action(if (playing) "pause" else "resume")).build())

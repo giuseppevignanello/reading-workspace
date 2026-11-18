@@ -63,12 +63,18 @@ class WorkspaceRepository {
 
   Future<Map<String, dynamic>> importLocal(
     Uint8List bytes,
-    String filename,
-  ) async {
+    String filename, {
+    String? deliveryId,
+  }) async {
     editable();
+    if (deliveryId != null) {
+      for (final existing in await store.all('documents')) {
+        if (existing['local_open_delivery_id'] == deliveryId) return existing;
+      }
+    }
     await invalidateSnapshot();
-    if (bytes.length > 20 * 1024 * 1024) {
-      throw const FormatException('Files must be at most 20 MiB.');
+    if (bytes.length > LocalContent.maxFileBytes) {
+      throw const FormatException('Files must be at most 100 MiB.');
     }
     if (!RegExp(
       r'\.(pdf|epub|mobi|txt)$',
@@ -94,6 +100,7 @@ class WorkspaceRepository {
       'has_file': true,
       'local_dirty': true,
       'filename': filename,
+      'local_open_delivery_id': ?deliveryId,
       'extraction_status': 'queued',
     };
     await store.db.transaction((tx) async {

@@ -64,7 +64,7 @@ public class ShareLinkIntentTest {
             if (isSaved(url)) { clicked = true; break; }
             AccessibilityNodeInfo root = instrumentation.getUiAutomation().getRootInActiveWindow();
             if (root != null) {
-                for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("Reading Workspace")) {
+                for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("Quolivra")) {
                     while (node != null && !node.isClickable()) node = node.getParent();
                     if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                         clicked = true;
@@ -74,7 +74,7 @@ public class ShareLinkIntentTest {
             }
             if (!clicked) SystemClock.sleep(100);
         }
-        assertTrue("Reading Workspace target was not selectable in the system Sharesheet", clicked);
+        assertTrue("Quolivra target was not selectable in the system Sharesheet", clicked);
         awaitSaved(url);
     }
 

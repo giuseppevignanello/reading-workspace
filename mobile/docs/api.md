@@ -49,3 +49,14 @@ New HTML/EPUB passage `links` entries add integer `start` and exclusive `end` Un
 ## Local MOBI representation — 2026-10-30
 
 Mobile accepts `.mobi` in addition to PDF/EPUB/TXT; local documents use `type: mobi`, the existing filename/file hash/original bytes contract and `pN` extracted passages. HTTP(S) links use Unicode code-point ranges. No schema migration or backend request is introduced. This is a local-only extension; future cloud import must version/validate acceptance of this type before enabling synchronization. See [capture limits](features/capture.md#local-ebook-formats--2026-10-30).
+
+## Local document-open receipts — 2026-11-18
+
+No HTTP contract changes. The private `com.quolivra.app/share_inbox` channel's
+`pending` result accepts existing Android `{id,text}` and new Android/iOS
+`{id,path,filename}` document receipts. `acknowledge({id})` removes one receipt
+and its staged copy after SQLite import. `changed` is a notification hint;
+startup/resume reread durable storage. Source JSON optionally retains
+`local_open_delivery_id` for receipt replay deduplication; it is not a source UUID
+or locator. Original bytes are limited to 100 MiB, while expanded-format and
+backup limits remain independent. Staged deliveries are outside workspace ZIPs.

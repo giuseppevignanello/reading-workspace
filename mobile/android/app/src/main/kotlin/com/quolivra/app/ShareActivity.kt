@@ -4,30 +4,40 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
+import java.util.concurrent.Executors
 
-/** The Sharesheet targets receipt, independently of the currently open reader. */
+/** Persist provider data off the UI thread before opening the workspace. */
 class ShareActivity : Activity() {
+    private val receiptWorker = Executors.newSingleThreadExecutor()
+    private var pending = 0
     private var receiptReady = false
+    private var resumed = false
+    private var failed = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        receive()
+        receive(Intent(intent))
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        receive()
+        receive(Intent(intent))
     }
 
     override fun onPostResume() {
         super.onPostResume()
-        // Android may queue a second onNewIntent while this receiver starts.
-        // Finish only after those deliveries and the resume callback, never
-        // inside onCreate where finishing can discard the queued new intent.
-        if (receiptReady) openWorkspace()
+        resumed = true
+        openIfReady()
     }
 
-    private fun openWorkspace() {
+    override fun onPause() {
+        resumed = false
+        super.onPause()
+    }
+
+    private fun openIfReady() {
+        if (!resumed || pending != 0 || !receiptReady || failed || isFinishing) return
         receiptReady = false
         startActivity(Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -35,20 +45,39 @@ class ShareActivity : Activity() {
         finish()
     }
 
-    private fun receive() {
-        try {
-            NativeShareInbox(this).retain(intent)
-            receiptReady = true
-        } catch (_: Exception) {
-            AlertDialog.Builder(this)
-                .setMessage(R.string.share_receipt_failed)
-                .setPositiveButton(R.string.share_retry) { _, _ ->
-                    receive()
-                    if (receiptReady) openWorkspace()
+    private fun receive(delivery: Intent) {
+        pending++
+        receiptWorker.execute {
+            val error = try {
+                NativeShareInbox(this).retain(delivery)
+                null
+            } catch (failure: Exception) { failure }
+            runOnUiThread {
+                pending--
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (error == null) {
+                    receiptReady = true
+                    openIfReady()
+                } else {
+                    failed = true
+                    AlertDialog.Builder(this)
+                        .setMessage(if (delivery.action == Intent.ACTION_VIEW) error.message
+                            else getString(R.string.share_receipt_failed))
+                        .setPositiveButton(R.string.share_retry) { _, _ ->
+                            failed = false
+                            receive(delivery)
+                        }
+                        .setNegativeButton(android.R.string.cancel) { _, _ -> finish() }
+                        .setOnCancelListener { finish() }
+                        .show()
                 }
-                .setNegativeButton(android.R.string.cancel) { _, _ -> finish() }
-                .setOnCancelListener { finish() }
-                .show()
+            }
         }
+    }
+
+    override fun onDestroy() {
+        // Already scheduled receipts finish durably even if the activity closes.
+        receiptWorker.shutdown()
+        super.onDestroy()
     }
 }

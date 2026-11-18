@@ -75,12 +75,12 @@ void main() {
     final bytes = Uint8List.fromList([80, 75, 3, 4, 0, 255]);
     messenger.setMockMethodCallHandler(channel, (call) async {
       expect(call.arguments['mimeType'], 'application/zip');
-      expect(call.arguments['fileName'], 'reading-workspace.zip');
+      expect(call.arguments['fileName'], 'quolivra.zip');
       expect(call.arguments['bytes'], bytes);
       return 'content://documents/renamed-backup.zip';
     });
     await saveDocumentExport(
-      fileName: 'reading-workspace.zip',
+      fileName: 'quolivra.zip',
       format: 'zip',
       bytes: bytes,
     );

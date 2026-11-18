@@ -1,4 +1,4 @@
-# Reading Workspace — store listing & launch brief
+# Quolivra — store listing & launch brief
 
 **Prepared:** 11 November 2026  
 **Product scope:** the standalone `mobile/` app only. It is an anonymous, local-first reader and writing workspace; it is not the subscription-gated web/cloud product.
@@ -9,7 +9,7 @@ This is the hand-off document for the agent/person who will create the launch st
 
 ### One-sentence positioning
 
-**Reading Workspace is a private, offline-first place to read your own documents, save notes and keep a personal library on your phone.**
+**Quolivra is a private, offline-first place to read your own documents, save notes and keep a personal library on your phone.**
 
 ### What the released mobile app does
 
@@ -43,7 +43,7 @@ Primary category recommendation: **Productivity**. Secondary choice to evaluate 
 
 ## 2. Store-ready localized metadata
 
-The app name is intentionally unchanged: **Reading Workspace** (17 characters, within Apple/Google Play’s 30-character limit). Keep the title identical across the four locales to protect brand recall.
+The app name is **Quolivra** (8 characters, within Apple/Google Play’s 30-character limit). Keep the title identical across the four locales to protect brand recall.
 
 Apple permits localized name/subtitle, promotional text, description and keywords; Google Play supports localized name, short description and full description. Current official limits: Apple name/subtitle 30 characters, promotional text 170, keywords 100 bytes and description 4,000 characters; Google Play name 30, short description 80 and full description 4,000. Confirm counters in the current consoles before submit. Apple requires at least one screenshot and accepts up to 10; Google asks that screenshots containing text be localized. [Apple metadata reference](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information), [Apple screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications), [Google Play listing help](https://support.google.com/googleplay/android-developer/answer/9859152?hl=en), [Google metadata guidance](https://support.google.com/googleplay/android-developer/answer/13393723?hl=en).
 
@@ -51,7 +51,7 @@ Apple permits localized name/subtitle, promotional text, description and keyword
 
 | Field | Copy |
 | --- | --- |
-| App name | Reading Workspace |
+| App name | Quolivra |
 | App Store subtitle | Leggi, annota, conserva |
 | Google Play short description | Leggi i tuoi documenti, annota e conserva note e fonti sul tuo dispositivo. |
 | App Store promotional text | Leggi e annota PDF, EPUB, MOBI e TXT. Note, backup e voci di lettura restano nel tuo spazio locale. |
@@ -59,7 +59,7 @@ Apple permits localized name/subtitle, promotional text, description and keyword
 
 **Full description (Apple / Google Play)**
 
-Reading Workspace riunisce lettura, annotazioni e scrittura in uno spazio personale sul tuo dispositivo.
+Quolivra riunisce lettura, annotazioni e scrittura in uno spazio personale sul tuo dispositivo.
 
 Importa PDF, EPUB, TXT e MOBI legacy senza DRM. Evidenzia i passaggi importanti, crea note collegate al testo e ritrova fonti, appunti e documenti con la ricerca locale.
 
@@ -81,7 +81,7 @@ Nota: alcuni PDF possono non contenere testo estraibile; i MOBI con DRM o in for
 
 | Field | Copy |
 | --- | --- |
-| App name | Reading Workspace |
+| App name | Quolivra |
 | App Store subtitle | Read, annotate, keep it |
 | Google Play short description | Read your documents, annotate them, and keep notes and sources on your device. |
 | App Store promotional text | Read and annotate PDF, EPUB, MOBI and TXT. Notes, backups and reading voices stay in your local workspace. |
@@ -89,7 +89,7 @@ Nota: alcuni PDF possono non contenere testo estraibile; i MOBI con DRM o in for
 
 **Full description (Apple / Google Play)**
 
-Reading Workspace brings reading, annotation and writing together in a personal space on your device.
+Quolivra brings reading, annotation and writing together in a personal space on your device.
 
 Import PDF, EPUB, TXT and DRM-free legacy MOBI files. Highlight important passages, create notes linked to the text, and find sources, notes and documents with local search.
 
@@ -111,7 +111,7 @@ Note: some PDFs have no extractable text; DRM-protected or newer-format MOBI fil
 
 | Field | Copy |
 | --- | --- |
-| App name | Reading Workspace |
+| App name | Quolivra |
 | App Store subtitle | Lee, anota y conserva |
 | Google Play short description | Lee tus documentos, anótalos y guarda notas y fuentes en tu dispositivo. |
 | App Store promotional text | Lee y anota PDF, EPUB, MOBI y TXT. Tus notas, copias y voces de lectura permanecen en tu espacio local. |
@@ -119,7 +119,7 @@ Note: some PDFs have no extractable text; DRM-protected or newer-format MOBI fil
 
 **Full description (Apple / Google Play)**
 
-Reading Workspace reúne lectura, anotaciones y escritura en un espacio personal de tu dispositivo.
+Quolivra reúne lectura, anotaciones y escritura en un espacio personal de tu dispositivo.
 
 Importa archivos PDF, EPUB, TXT y MOBI legacy sin DRM. Resalta los pasajes importantes, crea notas vinculadas al texto y encuentra fuentes, notas y documentos con la búsqueda local.
 
@@ -141,7 +141,7 @@ Nota: algunos PDF no contienen texto extraíble; los archivos MOBI con DRM o de 
 
 | Field | Copy |
 | --- | --- |
-| App name | Reading Workspace |
+| App name | Quolivra |
 | App Store subtitle | Llegeix, anota i conserva |
 | Google Play short description | Llegeix documents, anota’ls i desa notes i fonts al teu dispositiu. |
 | App Store promotional text | Llegeix i anota PDF, EPUB, MOBI i TXT. Les notes, còpies i veus de lectura resten al teu espai local. |
@@ -149,7 +149,7 @@ Nota: algunos PDF no contienen texto extraíble; los archivos MOBI con DRM o de 
 
 **Full description (Apple / Google Play)**
 
-Reading Workspace reuneix lectura, anotacions i escriptura en un espai personal del teu dispositiu.
+Quolivra reuneix lectura, anotacions i escriptura en un espai personal del teu dispositiu.
 
 Importa PDF, EPUB, TXT i fitxers MOBI legacy sense DRM. Ressalta els passatges importants, crea notes enllaçades al text i troba fonts, notes i documents amb la cerca local.
 

@@ -1,4 +1,4 @@
-# Reading Workspace — Technical and Product Brief for Go-to-Market Planning
+# Quolivra — Technical and Product Brief for Go-to-Market Planning
 
 **Prepared:** 19 October 2026  
 **Audience:** An AI agent helping the founder define positioning, go-to-market, and marketing strategy.  
@@ -22,9 +22,9 @@ Examples of stale statements: earlier text describes billing, EPUB imports, and 
 
 ## 2. Product identity and purpose
 
-**Working name:** Reading Workspace. A final commercial brand, domain, and trademark clearance are not established by this repository.
+**Product name:** Quolivra. Domain availability and trademark clearance are not established by this repository.
 
-Reading Workspace is a personal workspace for saving digital sources, reading them, recording source-linked notes, organizing a library, finding information again, and optionally asking AI questions grounded in saved material.
+Quolivra is a personal workspace for saving digital sources, reading them, recording source-linked notes, organizing a library, finding information again, and optionally asking AI questions grounded in saved material.
 
 The intended workflow is:
 

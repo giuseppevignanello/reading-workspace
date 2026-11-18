@@ -368,3 +368,24 @@ warnings); `swiftc -frontend -parse ios/Runner/LocalSpeech.swift` and
 measured. Swift parsing is not an iOS SDK build. Repeated cold/warm Android/iPhone
 capture must still verify the reported missing opening words after update; these
 checks validate the repaired startup paths, not OEM speech accuracy.
+
+## Open with local documents — 2026-11-18
+
+Observed checks:
+
+- `flutter test test/document_open_test.dart test/android_share_receiver_test.dart test/capture_flow_test.dart test/local_first_test.dart`: **31 passed**. Covers deferred file receipts, acknowledgement failure/replay, original/UUID/note/code-point highlight preservation, distinct new deliveries, a synthetic 21 MiB PDF, rejection above 100 MiB before SQLite insertion, link captures and forbidden backend transport including restored account state.
+- Dart analysis: no issues. Android debug APK and Android instrumentation APK compile.
+- `swiftc -frontend -parse ios/Runner/SceneDelegate.swift ios/Runner/AppDelegate.swift` and `plutil -lint ios/Runner/Info.plist`: pass. These are syntax/configuration checks, not an iOS build.
+- Added native framework tests for supported content-URI MIME resolution, exclusion of browser URLs, private original copying and acknowledgement cleanup. No Android device/emulator is attached, so these tests were compiled but not executed.
+- The additional `ebook_import_test.dart` run passed seven cases and failed `failed MOBI preserves original, UUID and notes on retry/export`: its attempted highlight has no extracted matching passage (`Selection does not match the source`). That fixture and highlight validation were not changed by this work; the broader ebook suite is not reported as passing.
+
+Not verified: signed Android/iOS installation, actual Files/file-manager/provider
+Open with delivery (cold and warm), provider grant expiry on hardware, queued
+multiple file openings, iOS typechecking/linking, and real 100 MiB document memory
+behavior. This machine has Command Line Tools but no full Xcode/simulator.
+The large-file fixture uses an injected PDF extractor and does not measure PDFium.
+Existing expanded EPUB/MOBI and workspace-backup limits remain independent.
+
+Platform integration follows [Android common intents](https://developer.android.com/guide/components/intents-common)
+and Apple's [file URL scene delivery](https://developer.apple.com/documentation/xcode/defining-a-custom-url-scheme-for-your-app)
+and [document type declarations](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundledocumenttypes).

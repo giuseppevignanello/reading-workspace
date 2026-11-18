@@ -6,11 +6,16 @@ class AndroidShareReceiver {
   static const channel = MethodChannel('com.quolivra.app/share_inbox');
   final Future<bool> Function(String text) receive;
   final void Function(Object error) onError;
+  final Future<bool> Function(Map<String, dynamic> receipt)? receiveFile;
   Future<void>? _draining;
   bool _again = false;
   bool _closed = false;
 
-  AndroidShareReceiver({required this.receive, required this.onError});
+  AndroidShareReceiver({
+    required this.receive,
+    required this.onError,
+    this.receiveFile,
+  });
 
   Future<void> start() {
     channel.setMethodCallHandler((call) async {
@@ -39,7 +44,9 @@ class AndroidShareReceiver {
       for (final raw in entries) {
         if (_closed) return;
         final entry = Map<String, dynamic>.from(raw as Map);
-        final accepted = await receive(entry['text'] as String);
+        final accepted = entry.containsKey('path')
+            ? await (receiveFile?.call(entry) ?? Future.value(false))
+            : await receive(entry['text'] as String);
         if (!accepted || _closed) return;
         await channel.invokeMethod<void>('acknowledge', {'id': entry['id']});
       }

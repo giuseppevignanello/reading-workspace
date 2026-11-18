@@ -1,10 +1,18 @@
-# Reading Workspace Mobile
+# Quolivra Mobile
+
+**Open with Quolivra** now imports local PDF/EPUB/MOBI/TXT documents through
+Android document intents and iOS file URLs. Original-file imports allow up to
+100 MiB. See [capture behavior and device-verification limits](docs/features/capture.md#open-with-local-documents-and-larger-imports--2026-11-18).
 
 Local translation is available from the reader's translation icon, using
 Mozilla Marian/Bergamot sentence models for English, Italian, Catalan and
 Spanish. Translation appears progressively; the original remains accessible
 and annotations keep their original source anchors. Missing models download
-only after explicit action. Android API 28+ is required. The 4 GB RAM target
+only after explicit action. Android API 28+ is required. Native batch limits have been corrected to prevent
+a process abort at model load. Android refuses translation under detected memory
+pressure; interrupted native attempts show a warning before a manual retry.
+See [crash correction and limits](docs/decisions/056-translation-native-batch-safety.md).
+The 4 GB RAM target
 and translation quality still require physical-device acceptance. See
 [translation behavior](docs/features/ai.md#local-translation--2026-11-16).
 

@@ -52,6 +52,18 @@ const messages = <String, List<String>>{
     'Traducció aturada',
     'Traducción detenida',
   ],
+  'Not enough available memory for local translation. Close other apps and try again.':
+      [
+        'Memoria disponibile insufficiente per la traduzione locale. Chiudi altre app e riprova.',
+        'No hi ha prou memòria disponible per a la traducció local. Tanca altres aplicacions i torna-ho a provar.',
+        'No hay suficiente memoria disponible para la traducción local. Cierra otras aplicaciones e inténtalo de nuevo.',
+      ],
+  'The previous translation ended unexpectedly. Memory may be insufficient or the local engine may have failed. Close other apps before retrying. Your originals and notes are unchanged.':
+      [
+        'La traduzione precedente è terminata in modo imprevisto. La memoria potrebbe essere insufficiente oppure il motore locale potrebbe aver avuto un errore. Chiudi altre app prima di riprovare. Originali e note sono invariati.',
+        'La traducció anterior ha acabat inesperadament. Pot faltar memòria o pot haver fallat el motor local. Tanca altres aplicacions abans de tornar-ho a provar. Els originals i les notes no han canviat.',
+        'La traducción anterior terminó inesperadamente. Puede faltar memoria o haber fallado el motor local. Cierra otras aplicaciones antes de reintentar. Los originales y las notas no han cambiado.',
+      ],
   'Close': ['Chiudi', 'Tanca', 'Cerrar'],
   'Download Mozilla models when needed. Translation stays on this device.': [
     'Scarica i modelli Mozilla necessari. La traduzione avviene sul dispositivo.',
@@ -1352,10 +1364,10 @@ const messages = <String, List<String>>{
     "La imatge supera els límits de captura.",
     "La imagen supera los límites de captura.",
   ],
-  "Files must be at most 20 MiB.": [
-    "I file non possono superare 20 MiB.",
-    "Els fitxers no poden superar els 20 MiB.",
-    "Los archivos no pueden superar los 20 MiB.",
+  "Files must be at most 100 MiB.": [
+    "I file non possono superare 100 MiB.",
+    "Els fitxers no poden superar els 100 MiB.",
+    "Los archivos no pueden superar los 100 MiB.",
   ],
   "The bundled PDF engine is unavailable.": [
     "Il motore PDF incluso non è disponibile.",

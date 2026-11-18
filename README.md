@@ -1,4 +1,4 @@
-# Reading Workspace
+# Quolivra
 
 Two independent projects, ready to move into separate repositories:
 

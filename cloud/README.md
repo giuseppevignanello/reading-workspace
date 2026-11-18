@@ -1,4 +1,4 @@
-# Reading Workspace Cloud
+# Quolivra Cloud
 
 Independent Python backend and React/TypeScript web project. This directory can be a repository root. It has no source, package, filesystem or runtime dependency on the mobile application. Native mobile is currently standalone; future consumers integrate through the versioned HTTP API.
 

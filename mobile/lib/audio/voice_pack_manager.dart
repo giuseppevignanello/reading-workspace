@@ -248,7 +248,7 @@ class _VoicePackManagerState extends State<VoicePackManager>
           TextButton(
             onPressed: () => showLicensePage(
               context: context,
-              applicationName: 'Reading Workspace',
+              applicationName: 'Quolivra',
             ),
             child: Text(tr(context, 'Open-source licenses')),
           ),

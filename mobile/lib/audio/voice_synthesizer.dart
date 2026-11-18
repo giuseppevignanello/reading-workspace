@@ -4,6 +4,8 @@ import 'dart:isolate';
 import 'package:path/path.dart' as p;
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
+import 'speech_silence.dart';
+
 abstract interface class VoiceSynthesizer {
   Future<void> generate(String text, String filename, double speed);
   Future<void> generateWithOptions(
@@ -182,7 +184,7 @@ class PiperSynthesizer implements VoiceSynthesizer {
             if (audio.samples.isEmpty ||
                 !sherpa.writeWave(
                   filename: args[2] as String,
-                  samples: audio.samples,
+                  samples: trimSpeechPadding(audio.samples, audio.sampleRate),
                   sampleRate: audio.sampleRate,
                 )) {
               throw StateError('Empty audio');

@@ -14,6 +14,7 @@ import 'package:xml/xml.dart';
 import 'mobi.dart';
 
 class LocalContent {
+  static const maxFileBytes = 100 * 1024 * 1024;
   final http.Client sourceClient;
   final Future<List<Map<String, dynamic>>> Function(Uint8List)? pdfText;
   LocalContent({http.Client? sourceClient, this.pdfText})
@@ -434,8 +435,8 @@ class LocalContent {
     Uint8List bytes,
     String filename,
   ) async {
-    if (bytes.length > 20 * 1024 * 1024) {
-      throw const FormatException('Files must be at most 20 MiB.');
+    if (bytes.length > maxFileBytes) {
+      throw const FormatException('Files must be at most 100 MiB.');
     }
     final extension = paths.extension(filename).toLowerCase();
     List<Map<String, dynamic>> passages;

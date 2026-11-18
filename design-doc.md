@@ -1,4 +1,4 @@
-# **Reading Workspace**
+# **Quolivra**
 
 > Approved override (2026-10-23): two independently movable projects, `cloud/` (Python FastAPI/SQLAlchemy/Alembic API and worker, React/TypeScript web, PostgreSQL) and `mobile/` (standalone Flutter/SQLite). Mobile has no backend/account/billing/AI/telemetry flow, including restored sessions and background deliveries. Web/cloud content requires a separately active subscription. Future mobile integration uses versioned HTTP APIs and complete snapshot acknowledgement before enabling sync. Preserve every existing original, source, annotation and recovery snapshot. Earlier cross-device/native billing descriptions below are future plans, not currently available mobile behavior. See [decision 022](cloud/docs/decisions/022-python-and-independent-projects.md), [cloud setup](cloud/README.md) and [mobile setup](mobile/README.md).
 
@@ -24,7 +24,7 @@
 
 ## **1.1 Vision**
 
-Reading Workspace is a cross-platform workspace for reading, saving, annotating, organizing, and understanding digital information.
+Quolivra is a cross-platform workspace for reading, saving, annotating, organizing, and understanding digital information.
 
 The product helps users transform fragmented online content, PDFs, research papers, and work documents into a searchable personal knowledge base.
 

@@ -188,7 +188,7 @@ function selectPassage(element: Element) {
   fireEvent.mouseUp(element);
 }
 afterEach(() => vi.unstubAllGlobals());
-describe("Reading workspace", () => {
+describe("Quolivra", () => {
   it("opens a general search result at the marked phrase and supports reader match navigation", async () => {
     const fetchMock = workspaceFixture([], [], {
       passages: [

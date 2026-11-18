@@ -17,3 +17,9 @@ Verification of the new logo on 2026-10-30: all 19 iOS catalog entries match dec
 Check every iOS image against Contents.json, Android density sizes and XML references, RGB/no-alpha iOS exports, and preview circle/rounded-square adaptive masks. Build Android with `flutter build apk --debug --no-pub`; iOS requires a separately verified Xcode build. Signed upgrades, actual launcher caching/masks, adaptive animation, store and device acceptance require native testing. No themed monochrome variant is supplied.
 
 Install updates over the existing app with the same identity and signing key; do not uninstall or clear storage to refresh an icon. A full native rebuild is required, not hot reload. This is temporary artwork using a common book motif; no exclusive-design or trademark-clearance claim is made.
+
+## Quolivra product name — 2026-11-18
+
+Android/iOS launcher and share-extension labels, Flutter app/about dialogs and native audio notifications/media titles use Quolivra. The suggested local ZIP filename is `quolivra.zip`. Documentation and store-listing drafts use the same name. Artwork and existing data contracts are retained; legacy identifiers and original asset filenames are compatibility references, not display names. See [naming decision](../decisions/057-quolivra-product-name.md).
+
+Validation on 2026-11-18: Flutter analysis reported no issues; all 30 tests in `save_document_export_test.dart`, `local_backup_test.dart` and `reader_rendering_test.dart` passed, including legacy-backup preservation. The source scan found no remaining former product display labels. `git diff --check` passed. Native device and store acceptance remain unverified.

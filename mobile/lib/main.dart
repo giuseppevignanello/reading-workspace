@@ -141,7 +141,7 @@ class ReadingApp extends StatelessWidget {
         localeListResolutionCallback: (locales, supported) =>
             AppLanguage.resolve(locales ?? []),
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        title: 'Reading Workspace',
+        title: 'Quolivra',
         debugShowCheckedModeBanner: false,
         theme: workspaceTheme(Brightness.light),
         darkTheme: workspaceTheme(Brightness.dark),
@@ -188,13 +188,16 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (Platform.isAndroid) {
+    Future<void> nativeShares = Future.value();
+    Future<void> pluginShares = Future.value();
+    if (Platform.isAndroid || Platform.isIOS) {
       androidSharing = AndroidShareReceiver(
+        receiveFile: receiveOpenFile,
         receive: (text) =>
             receive([SharedMediaFile(path: text, type: SharedMediaType.text)]),
-        onError: (_) {
+        onError: (cause) {
           if (mounted) {
-            final message = tr(context, "Could not receive the shared link.");
+            final message = errorText(context, cause);
             setState(() => error = message);
             if (workspaceReady) {
               ScaffoldMessenger.of(context)
@@ -203,8 +206,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
           }
         },
       );
-      initialShares = androidSharing!.start();
-    } else {
+      nativeShares = androidSharing!.start();
+    }
+    if (!Platform.isAndroid) {
       sharing = ReceiveSharingIntent.instance.getMediaStream().listen(
         receive,
         onError: (e) => mounted
@@ -213,7 +217,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
               )
             : null,
       );
-      initialShares = ReceiveSharingIntent.instance
+      pluginShares = ReceiveSharingIntent.instance
           .getInitialMedia()
           .then((files) async {
             if (await receive(files)) {
@@ -232,6 +236,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
             }
           });
     }
+    initialShares = Future.wait([nativeShares, pluginShares]).then((_) {});
     restore();
   }
 
@@ -289,8 +294,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     await refresh();
     await initialShares;
     workspaceReady = true;
+    await androidSharing?.drain();
     final restorationGeneration = shareGeneration;
-    final incomingShare = shareInbox.pending.isNotEmpty;
+    final incomingShare = shareInbox.pending.isNotEmpty || openedIncomingFile;
     if (incomingShare) await saveShared();
     if (!mounted) return;
     setState(() => loading = false);
@@ -315,6 +321,30 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
         WidgetsBinding.instance.scheduleFrame();
       }
     }
+  }
+
+  bool openedIncomingFile = false;
+
+  Future<bool> receiveOpenFile(Map<String, dynamic> receipt) async {
+    if (!workspaceReady || repo == null) return false;
+    final file = File(receipt['path'] as String);
+    if (await file.length() > LocalContent.maxFileBytes) {
+      throw const FormatException('Files must be at most 100 MiB.');
+    }
+    final doc = await repo!.importLocal(
+      await file.readAsBytes(),
+      receipt['filename'] as String,
+      deliveryId: receipt['id'] as String,
+    );
+    shareGeneration++;
+    openedIncomingFile = true;
+    await refresh();
+    if (mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      // Opening the reader must not delay native acknowledgement until it closes.
+      unawaited(openDoc(doc));
+    }
+    return true;
   }
 
   Future<bool> receive(List<SharedMediaFile> files) async {
@@ -514,6 +544,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     final path = result?.path;
     if (path == null) return;
     await act(() async {
+      if (await File(path).length() > LocalContent.maxFileBytes) {
+        throw const FormatException('Files must be at most 100 MiB.');
+      }
       await repo!.importLocal(
         await File(path).readAsBytes(),
         path.split(Platform.pathSeparator).last,
@@ -1118,7 +1151,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
         appLanguage.effectiveLocale.languageCode,
         'Export all local data',
       ),
-      fileName: 'reading-workspace.zip',
+      fileName: 'quolivra.zip',
       format: 'zip',
       bytes: bytes,
     );
@@ -2452,7 +2485,7 @@ class _SourceReaderState extends State<SourceReader>
               TextButton(
                 onPressed: () => showLicensePage(
                   context: context,
-                  applicationName: 'Reading Workspace',
+                  applicationName: 'Quolivra',
                 ),
                 child: Text(tr(context, 'Open-source licenses')),
               ),
@@ -2568,7 +2601,8 @@ class _SourceReaderState extends State<SourceReader>
     } catch (e) {
       if (mounted && epoch == translationEpoch) {
         setState(
-          () => translationStatus = '${tr(context, 'Translation failed')}: $e',
+          () => translationStatus =
+              '${tr(context, 'Translation failed')}: ${e is TranslationUnavailable ? tr(context, e.message) : e}',
         );
       }
     } finally {
@@ -2592,7 +2626,14 @@ class _SourceReaderState extends State<SourceReader>
         content: FutureBuilder<List<String>>(
           future: result,
           builder: (context, snapshot) => snapshot.hasError
-              ? SelectableText('${snapshot.error}')
+              ? SelectableText(
+                  snapshot.error is TranslationUnavailable
+                      ? tr(
+                          context,
+                          (snapshot.error as TranslationUnavailable).message,
+                        )
+                      : '${snapshot.error}',
+                )
               : snapshot.hasData
               ? SelectableText(snapshot.data!.single)
               : const SizedBox(

@@ -1,4 +1,4 @@
-Reading Workspace — Phase 2: Mobile Audio
+Quolivra — Phase 2: Mobile Audio
 Codex technical specification and implementation plan
 Status: Proposed implementation plan; not a claim that functionality is already shipped
 Prepared: 20 October 2026

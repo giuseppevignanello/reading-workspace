@@ -15,14 +15,14 @@ export function SubscriptionGate({ user, onChange }: { user: User; onChange: (us
     const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'reading-workspace.json';
+    link.download = 'quolivra.json';
     link.click();
     URL.revokeObjectURL(url);
   }
   return (
     <main className="subscription-screen">
       <section className="subscription-card">
-        <p className="eyebrow">READING WORKSPACE</p>
+        <p className="eyebrow">QUOLIVRA</p>
         <h1>Cloud workspace requires a subscription</h1>
         <p>You are signed in as {user.email}. Use the mobile app free with local storage, or activate a cloud subscription to use the web workspace and AI.</p>
         <p>Trials and promotional subscriptions have the same cloud access during their active period.</p>

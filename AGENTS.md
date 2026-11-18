@@ -1,4 +1,4 @@
-# Reading Workspace
+# Quolivra
 
 Two independently movable projects: `cloud/` (Python FastAPI/SQLAlchemy/Alembic backend, React/TypeScript web) and `mobile/` (Flutter/SQLite standalone app). No build may depend on paths outside its project directory. Future cross-project integration uses versioned HTTP API contracts only.
 

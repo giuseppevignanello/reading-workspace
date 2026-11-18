@@ -1154,7 +1154,7 @@ void main() {
         'title': 'A readable document title',
         'type': 'text',
         'extraction_status': 'ready',
-        'publisher': 'Reading Workspace',
+        'publisher': 'Quolivra',
         'author': 'An author',
         'passages': [
           {'id': 'p0', 'type': 'h1', 'text': 'Heading'},
@@ -1182,7 +1182,7 @@ void main() {
         passage('Subtitle').style!.fontSize!,
         greaterThan(passage('😀 café source').style!.fontSize!),
       );
-      expect(find.text('Reading Workspace · An author'), findsOneWidget);
+      expect(find.text('Quolivra · An author'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip('Reading settings'));
       await tester.pumpAndSettle();

@@ -104,7 +104,7 @@ def safe_fetch(url):
                 urlunsplit(("", "", parts.path or "/", parts.query, "")),
                 headers={
                     "Host": parts.netloc,
-                    "User-Agent": "ReadingWorkspace/1.0",
+                    "User-Agent": "Quolivra/1.0",
                     "Accept": "text/html",
                     "Accept-Encoding": "identity",
                 },

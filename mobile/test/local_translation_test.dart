@@ -19,6 +19,78 @@ void main() {
     expect(config['workspace'], 64);
   });
   test(
+    'native batch holds the full output slack, including long sentences',
+    () {
+      final config = jsonDecode(
+        nativeTranslationConfig('/model', '/vocab', '/lex'),
+      ) as Map;
+      // BatchingPool's constructor calls ABORT_IF when this is violated,
+      // even for a one-word input. The former 256 * default 3 > 256 crashed.
+      final bucketTokens =
+          ((config['max-length-break'] as int) *
+                  (config['max-length-factor'] as num))
+              .toInt();
+      expect(
+        bucketTokens,
+        lessThanOrEqualTo(config['mini-batch-words'] as int),
+      );
+      expect(config['max-length-break'], lessThanOrEqualTo(128));
+      expect(config['cpu-threads'], 1);
+    },
+  );
+  test(
+    'memory pressure blocks native execution without leaving a crash marker',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'translation-safety-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final marker = File('${directory.path}/native-job.pending');
+      var called = false;
+      await expectLater(
+        TranslationSafety(marker, lowMemory: () async => true).run(() async {
+          called = true;
+        }),
+        throwsA(isA<TranslationUnavailable>()),
+      );
+      expect(called, isFalse);
+      expect(await marker.exists(), isFalse);
+    },
+  );
+  test(
+    'interrupted native work warns once, then permits an explicit retry',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'translation-safety-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final marker = File('${directory.path}/native-job.pending');
+      await marker.writeAsString('running');
+      final safety = TranslationSafety(marker, lowMemory: () async => false);
+      var called = false;
+      await expectLater(
+        safety.run(() async {
+          called = true;
+        }),
+        throwsA(isA<TranslationUnavailable>()),
+      );
+      expect(called, isFalse);
+      expect(
+        await safety.run(() async {
+          expect(await marker.readAsString(), 'running');
+          return 'translation';
+        }),
+        'translation',
+      );
+      expect(await marker.exists(), isFalse);
+      await expectLater(
+        safety.run(() async => throw StateError('engine failure')),
+        throwsStateError,
+      );
+      expect(await marker.exists(), isFalse);
+    },
+  );
+  test(
     'registry uses hyphenated pairs; verified install then zero network',
     () async {
       final directory = await Directory.systemTemp.createTemp(

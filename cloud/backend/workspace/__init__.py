@@ -1,1 +1,1 @@
-"""Independent cloud service for Reading Workspace."""
+"""Independent cloud service for Quolivra."""

@@ -4,7 +4,7 @@ Date: 2026-11-02
 
 ## Context
 
-The user reports Chrome opening Android Reading Workspace without adding an
+The user reports Chrome opening Android Quolivra without adding an
 article, both from a closed app and an already running app. Pasted URLs work.
 Inspection of the installed `receive_sharing_intent` 1.9.0 Android source shows
 that it reads `EXTRA_TEXT` with `getStringExtra`, ignores `ClipData`, and prefers

@@ -1,5 +1,42 @@
 # Capture and extraction
 
+## Open with local documents and larger imports — 2026-11-18
+
+Android registers `ACTION_VIEW` for local `content:`/`file:` PDF, EPUB, MOBI
+and plain-text MIME types. iOS declares the corresponding document UTIs and
+handles both cold scene connection and warm file-URL delivery. Selecting
+Quolivra imports a private copy and opens its reader; it never edits the provider's
+original. Existing link sharing continues to use its previous flow. Android is
+not registered as a general web browser. Providers must supply a supported MIME
+or UTI; mislabelled generic binary files may still need the in-app file picker.
+This adds document opening, not arbitrary attachment sharing or new text formats.
+
+Native receipt copies run on serial workers with bounded 64 KiB streaming before the temporary URI grant
+expires (security-scoped coordinated reads on iOS). The existing private native
+channel now also returns `{id: UUID, path: String, filename: String}` receipts.
+Dart defers these until the local workspace is ready and acknowledges only after
+SQLite stores the original/source. Native acknowledgement removes the staging
+copy. The additive source field `local_open_delivery_id` prevents a replay after
+failed acknowledgement from duplicating the source, UUID or annotations. New OS
+open requests have new receipt IDs and intentionally create separate imports.
+Interrupted extraction can retain a queued/failed source and original for retry.
+Unacknowledged staging copies remain device-local, outside workspace ZIPs.
+
+The previous 20 MiB cap was an application policy, not an OS restriction. The
+new original-file cap is **100 MiB (104,857,600 bytes)**, shared by repository and
+extractor and checked before file-picker reads and during native receipt copying.
+PDF/EPUB/MOBI/TXT use the same threshold. The native copies use bounded memory;
+SQLite import and parsing still materialize bytes and extracted text, so this is
+not a guarantee that every 100 MiB book will fit a low-memory device. Existing
+EPUB expanded archive/entry, MOBI expanded-text and image limits remain in force;
+the workspace ZIP limit stays 256 MiB. No OCR or DRM support is added.
+
+No SQL schema, HTTP API, account, network permission, backend or telemetry change
+is introduced. Existing records, originals, UUIDs and code-point locators are not
+rewritten. See [decision 058](../decisions/058-open-local-documents.md) and
+[validation](../testing.md#open-with-local-documents--2026-11-18).
+
+
 ## Durable Android share receipt — 2026-11-14
 
 The Android Sharesheet now targets a dedicated `ShareActivity`. It normalizes
@@ -206,7 +243,7 @@ Validation: `inline_links_and_covers_test.dart`, `article_html_test.dart` and `p
 
 Import file accepts PDF, EPUB, MOBI and UTF-8 TXT, case-insensitively. EPUB retains its existing spine-ordered chapters, title, offline packaged raster images and declared cover. New MOBI files use the same extracted reader, search, notes, code-point highlights, local speech and reading modes. The file picker and bundled EN/IT/CA/ES copy advertise both ebook formats.
 
-`WorkspaceRepository.importLocal` saves original bytes before parsing, including malformed, encrypted or unsupported MOBI files. `LocalContent.document` emits `type: mobi` with existing passage IDs (`p0`, …), content/file hashes and HTTP(S) link ranges in Unicode code points. `MobiBook` validates the Palm database record table and MOBI header, concatenates text records before decoding UTF-8 or Windows-1252, and handles uncompressed/PalmDOC records and trailing metadata/overlap. File bounds stay 20 MiB; MOBI allows at most 10,000 records, 64 KiB expanded per text record and 2 MiB expanded text total. No new dependency, database migration, network request or cloud API is added. Existing sources/locators are not rewritten. UUIDs, notes, original downloads and ZIP backup use the existing contracts; cloud support for `mobi` is deferred with mobile sync.
+`WorkspaceRepository.importLocal` saves original bytes before parsing, including malformed, encrypted or unsupported MOBI files. `LocalContent.document` emits `type: mobi` with existing passage IDs (`p0`, …), content/file hashes and HTTP(S) link ranges in Unicode code points. `MobiBook` validates the Palm database record table and MOBI header, concatenates text records before decoding UTF-8 or Windows-1252, and handles uncompressed/PalmDOC records and trailing metadata/overlap. The original file bound was 20 MiB (raised to 100 MiB on 2026-11-18); MOBI allows at most 10,000 records, 64 KiB expanded per text record and 2 MiB expanded text total. No new dependency, database migration, network request or cloud API is added. Existing sources/locators are not rewritten. UUIDs, notes, original downloads and ZIP backup use the existing contracts; cloud support for `mobi` is deferred with mobile sync.
 
 Limitations: DRM, KF8-only, HUFF/CDIC and other encodings are rejected explicitly. Dual MOBI/KF8 books use only the legacy rendition. MOBI images, automatic covers, internal file-position links, original typography and advanced dictionary/fixed-layout content are not reproduced. EPUB internal chapter navigation and encrypted archives retain their existing limitations. Unsupported files remain saved and exportable; conversion to a supported DRM-free EPUB must happen outside the app. Native Android/iOS picker behavior remains a device acceptance check.
 

@@ -52,7 +52,7 @@ def create_app(settings=None):
     settings = settings or Settings()
     settings.validate()
     engine, factory = database(settings.database_url)
-    app = FastAPI(title="Reading Workspace Cloud", version="1.0.0")
+    app = FastAPI(title="Quolivra Cloud", version="1.0.0")
     app.state.settings, app.state.engine, app.state.factory = settings, engine, factory
 
     @app.exception_handler(HTTPException)
@@ -374,7 +374,7 @@ def create_app(settings=None):
                 )
             if path == "export" and method == "GET":
                 response.headers["Content-Disposition"] = (
-                    'attachment; filename="reading-workspace.json"'
+                    'attachment; filename="quolivra.json"'
                 )
                 return {
                     "exported_at": now(),

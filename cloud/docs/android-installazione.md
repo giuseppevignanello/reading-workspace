@@ -61,7 +61,7 @@ Nel comando seguente sostituisci `ID_TELEFONO` con l'ID ottenuto al punto 2; non
 "$HOME/Library/Android/sdk/platform-tools/adb" -s ID_TELEFONO install -r build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-Attendi `Success`, poi cerca **Reading Workspace** tra le app del telefono. Puoi scollegare il cavo e chiudere il Terminale: l'app rimane installata e funziona autonomamente. `-r` richiede l'installazione come aggiornamento conservando i dati dell'app, purché firma e pacchetto siano compatibili.
+Attendi `Success`, poi cerca **Quolivra** tra le app del telefono. Puoi scollegare il cavo e chiudere il Terminale: l'app rimane installata e funziona autonomamente. `-r` richiede l'installazione come aggiornamento conservando i dati dell'app, purché firma e pacchetto siano compatibili.
 
 Se vuoi sviluppare direttamente sul telefono, puoi usare invece `flutter run -d ID_TELEFONO`: compila, installa e avvia l'app con il debug collegato.
 
@@ -175,7 +175,7 @@ Non disinstallare l'app e non usare Cancella dati per risolvere un errore di fir
 
 ## 6. Controllare l'installazione sul telefono
 
-Dopo l'installazione apri Reading Workspace, importa un piccolo TXT o PDF e verifica lettura, annotazioni e riapertura dopo aver chiuso l'app. Prova la lettura dei contenuti già importati anche senza rete, poi verifica l'export. Per i link serve invece una connessione al sito di origine. Questi sono controlli da eseguire sul tuo dispositivo; la guida non certifica che siano già stati superati.
+Dopo l'installazione apri Quolivra, importa un piccolo TXT o PDF e verifica lettura, annotazioni e riapertura dopo aver chiuso l'app. Prova la lettura dei contenuti già importati anche senza rete, poi verifica l'export. Per i link serve invece una connessione al sito di origine. Questi sono controlli da eseguire sul tuo dispositivo; la guida non certifica che siano già stati superati.
 
 ## 7. Quando servirà un vero deploy cloud
 

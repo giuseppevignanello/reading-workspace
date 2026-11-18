@@ -1,5 +1,20 @@
 # Local mobile listening and dictated text notes
 
+## Buffered paragraph transitions — 2026-11-16
+
+Downloaded voices prepare one additional native WAV player while the current
+segment plays, reusing it at the next boundary when ready. Arrival of a buffered
+file also triggers preparation. Pause, stop and seek release the prepared
+player; only one extra player is retained. Generated WAVs retain up to 40 ms of
+near-silent padding on each edge; internal pauses are preserved. No extra
+network, source data or position-contract changes are introduced.
+
+Validation covers silence trimming and the existing local buffer/session tests;
+Android compilation and Swift parsing check the native changes. Audible timing,
+quiet phonemes and background behavior still require physical-device acceptance.
+This reduces preparation and model-padding gaps; it does not guarantee gapless
+output or eliminate waits when synthesis has not finished.
+
 ## Supertonic numeric speaker references — 2026-11-16
 
 Settings → Audio settings now exposes Supertonic's original numeric speaker

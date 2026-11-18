@@ -1,4 +1,4 @@
-# Reading Workspace Web
+# Quolivra Web
 
 Logo and favicon source and regeneration: [app icon](../docs/features/app-icon.md).
 

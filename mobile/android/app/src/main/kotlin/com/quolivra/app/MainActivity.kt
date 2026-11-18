@@ -1,6 +1,7 @@
 package com.quolivra.app
 
 import android.content.Intent
+import android.app.ActivityManager
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -10,6 +11,7 @@ class MainActivity : FlutterActivity() {
     private var speech: LocalSpeech? = null
     private var documentExport: DocumentExportSaver? = null
     private var shareChannel: MethodChannel? = null
+    private var translationResources: MethodChannel? = null
     private fun retainShare(intent: Intent) {
         // Also handle previously cached/direct MainActivity share targets.
         if (NativeShareInbox(this).retain(intent)) {
@@ -32,6 +34,17 @@ class MainActivity : FlutterActivity() {
     }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        translationResources = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "com.quolivra.app/translation_resources").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == "lowMemory") {
+                    val info = ActivityManager.MemoryInfo()
+                    (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+                    // Headroom for native weights, decoder and Flutter; not a peak-RSS guarantee.
+                    result.success(info.lowMemory || info.availMem < maxOf(info.threshold, 384L * 1024 * 1024))
+                } else result.notImplemented()
+            }
+        }
         shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "com.quolivra.app/share_inbox").also { channel ->
             channel.setMethodCallHandler { call, result ->
@@ -63,5 +76,5 @@ class MainActivity : FlutterActivity() {
     }
     override fun onStart() { super.onStart(); speech?.foregrounded() }
     override fun onStop() { speech?.backgrounded(); super.onStop() }
-    override fun onDestroy() { shareChannel?.setMethodCallHandler(null); shareChannel = null; documentExport?.close(); documentExport = null; speech?.close(); speech = null; super.onDestroy() }
+    override fun onDestroy() { translationResources?.setMethodCallHandler(null); translationResources = null; shareChannel?.setMethodCallHandler(null); shareChannel = null; documentExport?.close(); documentExport = null; speech?.close(); speech = null; super.onDestroy() }
 }

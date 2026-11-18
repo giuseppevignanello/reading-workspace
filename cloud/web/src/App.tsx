@@ -385,7 +385,7 @@ export default function App() {
           }}
         >
           <img className="brand-mark" src="/logo.png" alt="" />
-          Reading Workspace
+          Quolivra
         </a>
 
         <nav aria-label="Main navigation">
@@ -981,7 +981,7 @@ function Auth({ onSuccess }: { onSuccess: (u: User) => void }) {
     <div className="auth">
       <div className="auth-story">
         <img className="brand-mark" src="/logo.png" alt="" />
-        <p className="eyebrow">READING WORKSPACE</p>
+        <p className="eyebrow">QUOLIVRA</p>
         <h1>
           A home for
           <br />

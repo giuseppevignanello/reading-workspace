@@ -1,5 +1,30 @@
 # Deferred ai
 
+## Translation crash and memory admission — 2026-11-18
+
+Model loading previously violated Bergamot's required batch capacity (256 input
+break × default output factor 3 > 256 batch tokens), triggering native process
+termination independently of RAM. The corrected compact profile uses a 64-token
+break, explicit factor 3, 256 batch tokens and the existing 64 MiB workspace.
+Long sentences are wrapped internally; original sentence anchors are retained.
+
+Android now checks available system memory before native work and displays an
+Italian/English/Catalan/Spanish error instead of starting when Android reports
+low memory or less than max(system low-memory threshold, 384 MiB) available.
+Close other apps before retrying. A content-free local pending marker detects
+abruptly interrupted native work: the next attempt warns once about possible
+memory/engine failure; a further explicit attempt retries. Ordinary errors and
+success clear the marker. Originals, notes and completed cache entries remain.
+
+Contracts: additive local marker and Android-only `translation_resources` channel
+(`lowMemory` → boolean), no database/API/source-locator changes or inference
+transport. Models stay the released int8 base-memory packs; no larger pack or
+cloud fallback is used. For English–Italian the current catalog has no released
+tiny alternative. Memory admission is a heuristic, not a peak-memory guarantee;
+iOS lacks this admission check. Device logs and physical 4 GB acceptance remain
+necessary. See [decision 056](../decisions/056-translation-native-batch-safety.md)
+for native evidence, preservation, validation and limitations.
+
 ## Local translation — 2026-11-16
 
 Reader translation now uses released Mozilla Marian/Bergamot `base-memory`

@@ -213,10 +213,57 @@ String nativeTranslationConfig(String model, String vocab, String shortlist) =>
       'cpu-threads': 1,
       'workspace': 64,
       'mini-batch-words': 256,
-      'max-length-break': 256,
+      // BatchingPool aborts unless break * factor <= mini-batch-words.
+      // Keep the default output ratio, reduce input chunks instead of RAM.
+      'max-length-break': 64,
+      'max-length-factor': 3.0,
       'gemm-precision': 'int8shiftAlphaAll',
       'quiet': true,
     });
+
+class TranslationUnavailable implements Exception {
+  final String message;
+  const TranslationUnavailable(this.message);
+  @override
+  String toString() => message;
+}
+
+/// A process death cannot be caught by Dart. Leave a content-free marker so
+/// the next explicit attempt explains the interruption before another retry.
+class TranslationSafety {
+  final File marker;
+  final Future<bool> Function() lowMemory;
+  TranslationSafety(this.marker, {Future<bool> Function()? lowMemory})
+    : lowMemory = lowMemory ?? deviceLowMemory;
+
+  static Future<bool> deviceLowMemory() async {
+    if (!Platform.isAndroid) return false;
+    return await const MethodChannel('com.quolivra.app/translation_resources')
+            .invokeMethod<bool>('lowMemory') ??
+        false;
+  }
+
+  Future<T> run<T>(Future<T> Function() job) async {
+    if (await marker.exists()) {
+      await marker.delete();
+      throw const TranslationUnavailable(
+        'The previous translation ended unexpectedly. Memory may be insufficient or the local engine may have failed. Close other apps before retrying. Your originals and notes are unchanged.',
+      );
+    }
+    if (await lowMemory()) {
+      throw const TranslationUnavailable(
+        'Not enough available memory for local translation. Close other apps and try again.',
+      );
+    }
+    await marker.parent.create(recursive: true);
+    await marker.writeAsString('running', flush: true);
+    try {
+      return await job();
+    } finally {
+      if (await marker.exists()) await marker.delete();
+    }
+  }
+}
 
 /// One shared serialized native job, one direction resident, always unloaded.
 class LocalTranslator {
@@ -246,32 +293,38 @@ class LocalTranslator {
                 .basename((files[key] as Map)['path'] as String)
                 .replaceFirst(RegExp(r'\.gz$'), ''),
           );
-          try {
-            if (!_initialized) {
-              await MarianTranslator.initializeServiceAsync();
-              _initialized = true;
+          final safety = TranslationSafety(
+            File(p.join(root, 'native-job.pending')),
+          );
+          output = await safety.run(() async {
+            try {
+              if (!_initialized) {
+                await MarianTranslator.initializeServiceAsync();
+                _initialized = true;
+              }
+              await MarianTranslator.loadModelAsync(
+                nativeTranslationConfig(
+                  file('model'),
+                  file('vocab'),
+                  file('lexicalShortlist'),
+                ),
+                pair,
+              );
+              output = await MarianTranslator.translateMultipleAsync(
+                output,
+                pair,
+              );
+              if (output.length != inputs.length ||
+                  output.any((s) => s.trim().isEmpty)) {
+                throw const FormatException('Incomplete translation');
+              }
+            } finally {
+              // The wrapper's reset=true abandons its BlockingService pointer
+              // without deleting it. Reuse the idle service, clear model weights.
+              await MarianTranslator.cleanupAsync(false);
             }
-            await MarianTranslator.loadModelAsync(
-              nativeTranslationConfig(
-                file('model'),
-                file('vocab'),
-                file('lexicalShortlist'),
-              ),
-              pair,
-            );
-            output = await MarianTranslator.translateMultipleAsync(
-              output,
-              pair,
-            );
-            if (output.length != inputs.length ||
-                output.any((s) => s.trim().isEmpty)) {
-              throw const FormatException('Incomplete translation');
-            }
-          } finally {
-            // The wrapper's reset=true abandons its BlockingService pointer
-            // without deleting it. Reuse the idle service, clear model weights.
-            await MarianTranslator.cleanupAsync(false);
-          }
+            return output;
+          });
         }
         result.complete(output);
       } catch (e, stack) {
