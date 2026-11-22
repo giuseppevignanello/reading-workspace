@@ -1,5 +1,24 @@
 # Capture and extraction
 
+## iOS share extension store metadata — 2026-11-22
+
+App Store Connect rejected the build 2 IPA with error `90360`: the embedded
+`ShareExtension.appex` lacked `CFBundleName`. Its plist now declares the name
+as `$(PRODUCT_NAME)` (the existing target name, `ShareExtension`). The visible
+share-sheet name remains `Quolivra` through `CFBundleDisplayName`.
+
+Debug, Profile and Release extension configurations now load Flutter's
+`Generated.xcconfig`. The extension plist and Xcode version settings use
+`FLUTTER_BUILD_NAME`/`FLUTTER_BUILD_NUMBER`, matching Runner and honoring Flutter
+build arguments instead of retaining a fixed `1.0.0`/`1`. The next shared store
+build is `1.0.0+3`, since Google Play already accepted build 2. Bundle identifiers,
+app group, share receipt behavior, local data and API contracts are unchanged.
+
+Validation: plist/project syntax and all three extension configuration mappings
+are checked locally. Full Xcode is unavailable on this machine, so resolved
+archive metadata, signing, native sharing and App Store acceptance still require
+a Codemagic archive/upload. The log's separate SDK warning is not error `90360`.
+
 ## Open with local documents and larger imports — 2026-11-18
 
 Android registers `ACTION_VIEW` for local `content:`/`file:` PDF, EPUB, MOBI

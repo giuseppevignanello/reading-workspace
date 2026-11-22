@@ -81,8 +81,8 @@ flutter build apk --debug
 
 ### Store build numbers
 
-The next store upload uses `version: 1.0.0+2` in `pubspec.yaml`: visible version
-`1.0.0`, Android `versionCode`/iOS `CFBundleVersion` `2`. Build `1` was already
+The next store upload uses `version: 1.0.0+3` in `pubspec.yaml`: visible version
+`1.0.0`, Android `versionCode`/iOS `CFBundleVersion` `3`. Builds `1` and `2` were already
 used on Google Play. Increment the number after `+` before each new store upload,
 using a number greater than all builds already uploaded to either store.
 Codemagic must build the commit containing this change. If its workflow supplies
@@ -91,9 +91,9 @@ set it to the new unused number. No Codemagic workflow file is stored here.
 
 Validation: Android reads `flutter.versionCode`/`flutter.versionName`; iOS reads
 `FLUTTER_BUILD_NUMBER`/`FLUTTER_BUILD_NAME`. This metadata change does not verify
-signed compilation or store acceptance. The supplied iOS upload log contains an
-SDK warning but omits the actual upload error, which still needs investigation
-if the next upload fails.
+signed compilation or store acceptance. The iOS share extension now declares
+`CFBundleName` and uses the same generated Flutter version settings as Runner;
+see [the upload correction and validation limits](docs/features/capture.md#ios-share-extension-store-metadata--2026-11-22).
 
 Keep the package/bundle identity and signing identity when updating an installed application, so the OS retains its existing databases and files. This change moves source directories; it does not rename installed SQLite databases, app groups, packages or bundles.
 
