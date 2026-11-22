@@ -85,7 +85,7 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
       final back = tester.getRect(find.byTooltip('Back'));
-      final download = tester.getRect(find.byTooltip('Export document'));
+      final download = tester.getRect(find.byTooltip('Share document'));
       final listen = tester.getRect(find.byIcon(Icons.headphones_outlined));
       final settings = tester.getRect(find.byTooltip('Reading settings'));
       expect(back.right, lessThanOrEqualTo(download.left));
@@ -150,7 +150,10 @@ void main() {
           (foreground.computeLuminance() + .05) /
           (background.computeLuminance() + .05);
       expect(contrast, greaterThan(4.5));
-      await tester.tap(find.byTooltip('Export document'));
+      await tester.tap(find.byTooltip('Share document'));
+      await tester.pumpAndSettle();
+      expect(find.text('Share document'), findsOneWidget);
+      await tester.tap(find.text('Download document'));
       await tester.pumpAndSettle();
       expect(find.text('Include references and highlights'), findsOneWidget);
       expect(find.text('Include source text'), findsOneWidget);

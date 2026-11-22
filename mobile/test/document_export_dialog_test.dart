@@ -49,7 +49,7 @@ void main() {
             home: Builder(
               builder: (context) => Scaffold(
                 body: TextButton(
-                  onPressed: () => exportDocument(context, repo, {
+                  onPressed: () => showDocumentActions(context, repo, {
                     'id': 1,
                     'title': 'Saved document',
                     'body': 'Preserved text',
@@ -61,6 +61,23 @@ void main() {
           ),
         );
         await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(translate(language, 'Download document')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(translate(language, 'Share document')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.text(
+            translate(
+              language,
+              scale == 1.0 ? 'Download document' : 'Share document',
+            ),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         final dropdown = find.byType(DropdownButtonFormField<String>);

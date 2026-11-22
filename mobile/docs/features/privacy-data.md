@@ -85,3 +85,14 @@ No new routes or schema are required. Existing DELETE documents/{id} now cascade
 Validation covers local original removal/cascade/rollback and draft independence, plus cloud cascade, foreign/stale/expired-subscription rejection and stale-device reconciliation. Device deletion flows and operational backup/object-store retention remain manual checks. See [decision 021](../decisions/021-mobile-source-and-writing-document-deletion.md).
 
 Verification for this update: all 190 mobile tests and the 51 backend Workspace/SubscriptionMigration tests (334 assertions) passed; Flutter analysis, Python linting and diff whitespace checks passed. This is automated regression evidence, not native-device or operational erasure acceptance.
+
+## Explicit outgoing document sharing — 2026-11-19
+
+Document share actions hand only the user-selected generated export to the OS
+share sheet. No automatic upload, backend transport, account integration or
+background delivery is added. A destination app chosen by the user may send or
+store the exported contents under its own permissions. Temporary readable export
+files remain in the app cache for delayed readers; staging copies older than
+24 hours are cleaned on the next share, with OS/plugin cache retention separate.
+Originals and workspace records are preserved. See [export behavior, contracts,
+validation and device limits](document-export.md#download-or-share--2026-11-19).

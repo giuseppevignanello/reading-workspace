@@ -1,5 +1,10 @@
 # Quolivra Mobile
 
+The share icon in sources, notes and writing documents now offers **Download document**
+or **Share document**. Both retain PDF/DOC/TXT/Markdown and reference options.
+Sharing opens the phone’s native destination chooser; see
+[document sharing and device limits](docs/features/document-export.md#download-or-share--2026-11-19).
+
 **Open with Quolivra** now imports local PDF/EPUB/MOBI/TXT documents through
 Android document intents and iOS file URLs. Original-file imports allow up to
 100 MiB. See [capture behavior and device-verification limits](docs/features/capture.md#open-with-local-documents-and-larger-imports--2026-11-18).
@@ -73,6 +78,22 @@ flutter analyze
 flutter test
 flutter build apk --debug
 ```
+
+### Store build numbers
+
+The next store upload uses `version: 1.0.0+2` in `pubspec.yaml`: visible version
+`1.0.0`, Android `versionCode`/iOS `CFBundleVersion` `2`. Build `1` was already
+used on Google Play. Increment the number after `+` before each new store upload,
+using a number greater than all builds already uploaded to either store.
+Codemagic must build the commit containing this change. If its workflow supplies
+`--build-number`, that argument overrides `pubspec.yaml`; remove a fixed `1` or
+set it to the new unused number. No Codemagic workflow file is stored here.
+
+Validation: Android reads `flutter.versionCode`/`flutter.versionName`; iOS reads
+`FLUTTER_BUILD_NUMBER`/`FLUTTER_BUILD_NAME`. This metadata change does not verify
+signed compilation or store acceptance. The supplied iOS upload log contains an
+SDK warning but omits the actual upload error, which still needs investigation
+if the next upload fails.
 
 Keep the package/bundle identity and signing identity when updating an installed application, so the OS retains its existing databases and files. This change moves source directories; it does not rename installed SQLite databases, app groups, packages or bundles.
 

@@ -1,5 +1,17 @@
 // Bundled interface copy. Values are Italian, Catalan, Spanish; keys are English.
 const messages = <String, List<String>>{
+  'Share document': [
+    'Condividi documento',
+    'Comparteix el document',
+    'Compartir documento',
+  ],
+  'Download document': [
+    'Scarica documento',
+    'Descarrega el document',
+    'Descargar documento',
+  ],
+  'Share': ['Condividi', 'Comparteix', 'Compartir'],
+  'Download': ['Scarica', 'Descarrega', 'Descargar'],
   'Local translation': [
     'Traduzione locale',
     'Traducció local',

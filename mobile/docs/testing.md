@@ -1,5 +1,30 @@
 # Mobile validation
 
+## Outgoing document download/share — 2026-11-19
+
+```sh
+flutter test test/document_export_test.dart test/save_document_export_test.dart test/share_document_export_test.dart test/document_export_dialog_test.dart test/reader_controls_test.dart test/selection_header_actions_test.dart test/local_first_test.dart test/external_source_test.dart
+flutter analyze
+flutter build apk --debug
+```
+
+The targeted Flutter run passed all 58 tests; analysis reported no issues.
+The debug Android APK compiled successfully; `git diff --check` passed.
+Adapter tests compare the exact attachment bytes, name and MIME for PDF, DOC,
+TXT and Markdown, propagate platform errors, and accept native dismissal.
+Widget coverage opens both destination choices in four languages at narrow
+width/large text, then selects formats and cancels. Domain tests preserve local
+notes, originals and source provenance with backend transport rejected.
+
+Physical-device checks remain: from a source and a writing document, choose
+Download, rename/save/reopen; choose Share, select PDF/DOC/TXT/MD, then receive
+and open the attachment in email, WhatsApp and Drive where installed/compatible.
+Check notes-only/references options, cancel at both dialogs and native sheet,
+return to the app, compare saved source/notes, and test an iPad popover. Repeat
+a share with the same filename to ensure an earlier receiver’s attachment is
+not overwritten. Native destination availability/delivery and iOS build/store
+acceptance are not established by the automated tests.
+
 ## Durable Android share receipt — 2026-11-14
 
 The new `android_share_receiver_test.dart` exercises receipts delivered before

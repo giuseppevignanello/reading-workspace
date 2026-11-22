@@ -683,7 +683,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                       }
                       if (v == 'export') {
                         if (!mounted) return;
-                        await exportDocument(context, repo!, d);
+                        await showDocumentActions(context, repo!, d);
                       }
                       if (v == 'delete') {
                         if (!mounted) return;
@@ -709,7 +709,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                       ),
                       PopupMenuItem(
                         value: 'export',
-                        child: Text(tr(context, "Export document")),
+                        child: Text(tr(context, "Share document")),
                       ),
                       PopupMenuItem(
                         value: 'delete',
@@ -844,7 +844,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                           trailing: PopupMenuButton<String>(
                             onSelected: (value) async {
                               if (value == 'export') {
-                                await exportDocument(context, repo!, n);
+                                await showDocumentActions(context, repo!, n);
                               }
                               if (value == 'delete') {
                                 if (!mounted) return;
@@ -864,7 +864,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                             itemBuilder: (context) => [
                               PopupMenuItem(
                                 value: 'export',
-                                child: Text(tr(context, "Export document")),
+                                child: Text(tr(context, "Share document")),
                               ),
                               PopupMenuItem(
                                 value: 'delete',
@@ -3552,11 +3552,11 @@ class _SourceReaderState extends State<SourceReader>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    tooltip: tr(context, "Export document"),
-                    icon: const Icon(Icons.file_download_outlined),
+                    tooltip: tr(context, "Share document"),
+                    icon: const Icon(Icons.share_outlined),
                     onPressed: () {
                       pauseVisualReading();
-                      exportDocument(context, widget.repo, doc);
+                      showDocumentActions(context, widget.repo, doc);
                     },
                   ),
                   IconButton(

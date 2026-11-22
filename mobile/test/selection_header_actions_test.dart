@@ -125,7 +125,7 @@ void main() {
           await tester.pump();
         }
 
-        expect(header('Export document'), findsOneWidget);
+        expect(header('Share document'), findsOneWidget);
         // Exercise real native long-press/drag recognizers, without replacing them.
         final editable = tester.state<EditableTextState>(
           find.byType(EditableText).first,
@@ -180,7 +180,7 @@ void main() {
           store.highlights.single['selected_text'],
           raw.substring(nativeSelection.start, nativeSelection.end),
         );
-        expect(header('Export document'), findsNothing);
+        expect(header('Share document'), findsNothing);
         expect(header('Reading settings'), findsOneWidget);
         expect(tester.getCenter(header('Reading settings')).dx,
             greaterThan(tester.getCenter(header('Copy')).dx));
@@ -260,7 +260,7 @@ void main() {
         expect(store.highlights, isEmpty);
 
         await select(collapsed: true);
-        expect(header('Export document'), findsOneWidget);
+        expect(header('Share document'), findsOneWidget);
         expect(header('Copy'), findsNothing);
         await select();
         await tester.tap(header('Add note'));

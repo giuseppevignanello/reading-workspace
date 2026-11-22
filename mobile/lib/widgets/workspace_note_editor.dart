@@ -204,11 +204,11 @@ class _WorkspaceNoteEditorState extends State<WorkspaceNoteEditor> {
           ),
           actions: [
             IconButton(
-              tooltip: tr(context, "Export document"),
-              icon: const Icon(Icons.file_download_outlined),
+              tooltip: tr(context, "Share document"),
+              icon: const Icon(Icons.share_outlined),
               onPressed: busy
                   ? null
-                  : () => exportDocument(context, widget.repo, note),
+                  : () => showDocumentActions(context, widget.repo, note),
             ),
             IconButton(
               tooltip: draft

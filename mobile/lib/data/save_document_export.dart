@@ -22,14 +22,7 @@ Future<void> saveDocumentExport({
   String dialogTitle = 'Export document',
 }) async {
   if (bytes.isEmpty) throw StateError('The exported document is empty');
-  final mimeType = switch (format) {
-    'zip' => 'application/zip',
-    'pdf' => 'application/pdf',
-    'doc' => 'application/rtf',
-    'md' => 'text/markdown',
-    'txt' => 'text/plain',
-    _ => throw ArgumentError.value(format, 'format'),
-  };
+  final mimeType = documentExportMimeType(format);
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
     // The native bridge writes only to the URI returned by CREATE_DOCUMENT.
     // In particular, it never renames the document after the user's choice.
@@ -48,3 +41,12 @@ Future<void> saveDocumentExport({
     bytes: bytes,
   );
 }
+
+String documentExportMimeType(String format) => switch (format) {
+  'zip' => 'application/zip',
+  'pdf' => 'application/pdf',
+  'doc' => 'application/rtf',
+  'md' => 'text/markdown',
+  'txt' => 'text/plain',
+  _ => throw ArgumentError.value(format, 'format'),
+};
