@@ -1,2 +1,3 @@
 "NSMicrophoneUsageDescription" = "Detta note modificabili su questo dispositivo. Le registrazioni non vengono salvate.";
+"NSPhotoLibraryUsageDescription" = "Quolivra usa la foto che scegli come immagine in evidenza per una fonte di lettura e la salva su questo dispositivo.";
 "NSSpeechRecognitionUsageDescription" = "Converti la voce in testo delle note usando solo il riconoscimento sul dispositivo.";

@@ -17,6 +17,7 @@
 <key>public.mime-type</key><string>application/x-mobipocket-ebook</string>
 </dict></dict></array>
 <key>NSMicrophoneUsageDescription</key><string>Dictate editable notes on this device. Recordings are not saved.</string>
+<key>NSPhotoLibraryUsageDescription</key><string>Quolivra uses the photo you choose as a featured image for a reading source and stores it on this device.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Convert speech into note text using on-device recognition only.</string>
 <key>AppGroupId</key><string>group.com.quolivra.app</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>ShareMedia-$(PRODUCT_BUNDLE_IDENTIFIER)</string></array></dict></array>

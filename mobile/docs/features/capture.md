@@ -1,5 +1,29 @@
 # Capture and extraction
 
+## iOS photo library purpose — 2026-11-23
+
+App Store Connect flagged Quolivra `1.0.0` build `3` with `ITMS-90683`. Runner
+now declares `NSPhotoLibraryUsageDescription` in its main `Info.plist`, with
+English, Italian, Catalan and Spanish overrides in the existing
+`InfoPlist.strings` resources. The text explains that a photo chosen for a
+reading source's featured image is stored on the device. The next build is `4`.
+
+The iOS file-picker dependency includes a PhotosUI picker. **Set featured
+image** still uses the Files picker with an image extension filter. The plist
+entry introduces no new permission request or entitlement. Selected artwork
+keeps the existing local `featured_image` storage contract. This change requires
+no migration or API changes.
+
+Local validation passed for plist syntax, all four translations, and Runner's
+resource and plist configuration. The 32 targeted Flutter tests passed across
+`inline_links_and_covers_test.dart`, `capture_flow_test.dart`,
+`repository_test.dart` and `local_first_test.dart`. Before uploading the signed IPA, inspect
+`Payload/Runner.app/Info.plist` for the purpose string and `CFBundleVersion`
+`4`, and confirm the embedded share extension has the same build number.
+Signed archive contents, native device behavior and App Store Connect processing
+require release verification. Apple's separate `ITMS-90725` warning concerns
+the iOS 27 SDK requirement starting April 2027.
+
 ## iOS share extension store metadata — 2026-11-22
 
 App Store Connect rejected the build 2 IPA with error `90360`: the embedded
@@ -10,8 +34,8 @@ share-sheet name remains `Quolivra` through `CFBundleDisplayName`.
 Debug, Profile and Release extension configurations now load Flutter's
 `Generated.xcconfig`. The extension plist and Xcode version settings use
 `FLUTTER_BUILD_NAME`/`FLUTTER_BUILD_NUMBER`, matching Runner and honoring Flutter
-build arguments instead of retaining a fixed `1.0.0`/`1`. The next shared store
-build is `1.0.0+3`, since Google Play already accepted build 2. Bundle identifiers,
+build arguments instead of retaining a fixed `1.0.0`/`1`. That delivery used
+`1.0.0+3`, since Google Play already accepted build 2. Bundle identifiers,
 app group, share receipt behavior, local data and API contracts are unchanged.
 
 Validation: plist/project syntax and all three extension configuration mappings

@@ -1,2 +1,3 @@
 "NSMicrophoneUsageDescription" = "Dictate editable notes on this device. Recordings are not saved.";
+"NSPhotoLibraryUsageDescription" = "Quolivra uses the photo you choose as a featured image for a reading source and stores it on this device.";
 "NSSpeechRecognitionUsageDescription" = "Convert speech into note text using on-device recognition only.";
