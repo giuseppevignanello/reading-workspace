@@ -1,6 +1,6 @@
 # Quolivra Cloud
 
-Independent Python backend and React/TypeScript web project. This directory can be a repository root. It has no source, package, filesystem or runtime dependency on the mobile application. Native mobile is currently standalone; future consumers integrate through the versioned HTTP API.
+Independent Python backend and React/TypeScript web project. This directory can be a repository root. The optional Premium mobile integration uses the versioned HTTP API and the cloud build has no dependency on the mobile checkout.
 
 Python 3.12+ and Node compatible with Vite 8 are required. From this directory:
 
@@ -20,9 +20,17 @@ alembic upgrade head
 uvicorn workspace.app:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-In another terminal, activate the same environment and run `python -m workspace.worker` from `backend/`. Extraction is durably queued until a worker runs. Register on the web, then explicitly grant development access with `python -m workspace.cli grant YOUR_EMAIL --days 30`. Registration never grants cloud access.
+In another terminal, activate the same environment and run `python -m workspace.worker` from `backend/`. Extraction is durably queued until a worker runs.
 
 From `web/`, run `npm ci` and `npm run dev -- --host 127.0.0.1`. Open `http://127.0.0.1:5173`. Vite proxies `/api` to the Python server. Production also uses one origin and secure HTTP-only session cookies with CSRF protection. AI and paid billing remain disabled until configured.
+
+Open `http://127.0.0.1:5173/premium` and create a web account. From `backend/` with the same environment and database as the API, grant 30 days of Premium to that account:
+
+```sh
+python -m workspace.cli grant reader@example.com --kind promotional --days 30
+```
+
+In the browser select **Check subscription / resume**. Signup alone grants no cloud access. The production grant takes an explicit `--production` flag and uses the configured production database. See [subscriptions](docs/features/subscriptions.md) and [AWS and store rollout](docs/aws-premium-rollout.md).
 
 Validation, all from inside this directory:
 

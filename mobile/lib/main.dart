@@ -53,6 +53,7 @@ import 'data/local_content.dart';
 import 'data/reading_checkpoint.dart';
 import 'data/reading_preferences.dart';
 import 'widgets/reading_preferences_panel.dart';
+import 'widgets/premium_link.dart';
 import 'widgets/capture_dialog.dart';
 import 'widgets/workspace_home.dart';
 import 'widgets/workspace_style.dart';
@@ -279,7 +280,10 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     // Retain the previous workspace identity only to locate its local database.
     api.token = null;
     user = identity == null ? null : jsonDecode(identity);
-    final databasePath = await secure.read(key: 'active_database');
+    final savedPath = await secure.read(key: 'active_database');
+    final databasePath = savedPath == null
+        ? null
+        : await LocalStore.resolveInstalledPath(savedPath);
     repo =
         widget.repository ??
         WorkspaceRepository(
@@ -304,6 +308,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     for (final doc in docs.where(
       (d) =>
           d['type'] == 'web_article' &&
+          d['premium_remote_id'] == null &&
           ['queued', 'processing'].contains(d['extraction_status']),
     )) {
       unawaited(prepareCaptured(doc));
@@ -1226,6 +1231,11 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   });
 
   Future<void> activateWorkspace(LocalStore destination) async {
+    if (repo!.syncing) {
+      final message = tr(context, 'Wait for the current sync to finish.');
+      await destination.db.close();
+      throw StateError(message);
+    }
     await NativeSpeech.stopAll();
     final previous = repo!.store;
     await previous.setMeta(
@@ -1269,9 +1279,12 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   }
 
   Future<void> previousWorkspaces() => act(() async {
-    final paths = List<String>.from(
+    final savedPaths = List<String>.from(
       jsonDecode(await secure.read(key: 'local_workspace_history') ?? '[]'),
-    ).where((path) => path != repo!.store.db.path).toList();
+    );
+    final paths = (await Future.wait(
+      savedPaths.map(LocalStore.resolveInstalledPath),
+    )).where((path) => path != repo!.store.db.path).toSet().toList();
     if (!mounted) return;
     final selected = await showDialog<String>(
       context: context,
@@ -1302,6 +1315,58 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       await activateWorkspace(await LocalStore.open(0, databasePath: selected));
     }
   });
+
+  Future<void> connectPremium() async {
+    final workspace = repo!;
+    var email = '';
+    var password = '';
+    final credentials = await showDialog<(String, String)>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr(context, 'Connect Premium')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                tr(
+                  context,
+                  'Sign in with your existing Premium account to sync this local workspace.',
+                ),
+              ),
+              TextField(
+                onChanged: (value) => email = value,
+                keyboardType: TextInputType.emailAddress,
+                autofillHints: const [AutofillHints.email],
+                decoration: InputDecoration(labelText: tr(context, 'Email')),
+              ),
+              TextField(
+                onChanged: (value) => password = value,
+                obscureText: true,
+                autofillHints: const [AutofillHints.password],
+                decoration: InputDecoration(labelText: tr(context, 'Password')),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(tr(context, 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, (email, password)),
+            child: Text(tr(context, 'Connect and sync')),
+          ),
+        ],
+      ),
+    );
+    if (credentials == null || !mounted || workspace != repo) return;
+    await act(() async {
+      await workspace.connectPremium(credentials.$1, credentials.$2);
+      await refresh();
+    });
+  }
 
   Future<void> settings() async {
     try {
@@ -1352,6 +1417,47 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                   ),
                 ),
                 const AppLanguageSetting(),
+                const PremiumLink(),
+                if (repo!.api.base != null)
+                  if (repo!.api.token == null)
+                    ListTile(
+                      leading: const Icon(Icons.cloud_outlined),
+                      title: Text(tr(context, 'Connect Premium')),
+                      onTap: busy
+                          ? null
+                          : () {
+                              Navigator.pop(context);
+                              connectPremium();
+                            },
+                    )
+                  else ...[
+                    ListTile(
+                      leading: const Icon(Icons.sync),
+                      title: Text(tr(context, 'Sync now')),
+                      onTap: busy || repo!.syncing
+                          ? null
+                          : () {
+                              Navigator.pop(context);
+                              act(() async {
+                                await repo!.sync();
+                                await refresh();
+                                if (repo!.syncError case final message?) {
+                                  throw StateError(message);
+                                }
+                              });
+                            },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.cloud_off_outlined),
+                      title: Text(tr(context, 'Disconnect Premium')),
+                      onTap: busy || repo!.syncing
+                          ? null
+                          : () {
+                              Navigator.pop(context);
+                              act(() => repo!.localOnly());
+                            },
+                    ),
+                  ],
                 ListTile(
                   leading: const Icon(Icons.download_outlined),
                   title: Text(tr(context, 'Offline reading voices')),
@@ -1766,16 +1872,19 @@ class _SourceReaderState extends State<SourceReader>
         if (match != null) {
           await showSearchOccurrence(match);
         } else if (target != null) {
-          readingFraction = explicit == null && target == savedPassage
-              ? (saved?['fraction'] as num? ?? 0).toDouble()
-              : 0;
+          final positionFraction = explicit != null
+              ? 0
+              : target == savedPassage
+              ? (saved?['fraction'])
+              : (progress?['position_data_json']?['fraction']);
+          final fraction = positionFraction is num && positionFraction.isFinite
+              ? positionFraction.toDouble().clamp(0.0, 1.0)
+              : 0.0;
+          readingFraction = fraction;
           jump(target, fraction: readingFraction);
           // First lay out the target, then restore its relative vertical offset.
           await WidgetsBinding.instance.endOfFrame;
           if (!mounted) return;
-          final fraction = explicit == null && target == savedPassage
-              ? (saved?['fraction'] as num? ?? 0).toDouble()
-              : 0.0;
           final position = itemPositions.itemPositions.value
               .where((p) => p.index == passageIndices[target]! + 1)
               .firstOrNull;

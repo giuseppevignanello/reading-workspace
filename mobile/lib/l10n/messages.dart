@@ -542,6 +542,43 @@ const messages = <String, List<String>>{
     "Este espacio local ya no está disponible.",
   ],
   "Dark theme": ["Tema scuro", "Tema fosc", "Tema oscuro"],
+  "Quolivra Premium": [
+    "Quolivra Premium",
+    "Quolivra Premium",
+    "Quolivra Premium",
+  ],
+  "Connect Premium": ["Collega Premium", "Connecta Premium", "Conecta Premium"],
+  "Sign in with your existing Premium account to sync this local workspace.": [
+    "Accedi con il tuo account Premium per sincronizzare questo spazio locale.",
+    "Inicia sessió amb el teu compte Premium per sincronitzar aquest espai local.",
+    "Inicia sesión con tu cuenta Premium para sincronizar este espacio local.",
+  ],
+  "Connect and sync": [
+    "Collega e sincronizza",
+    "Connecta i sincronitza",
+    "Conecta y sincroniza",
+  ],
+  "Sync now": ["Sincronizza ora", "Sincronitza ara", "Sincroniza ahora"],
+  "Disconnect Premium": [
+    "Disconnetti Premium",
+    "Desconnecta Premium",
+    "Desconecta Premium",
+  ],
+  "Wait for the current sync to finish.": [
+    "Attendi la fine della sincronizzazione.",
+    "Espera que acabi la sincronització.",
+    "Espera a que termine la sincronización.",
+  ],
+  "Opens in your browser": [
+    "Si apre nel browser",
+    "S’obre al navegador",
+    "Se abre en el navegador",
+  ],
+  "Coming soon on the web": [
+    "Presto sul web",
+    "Aviat al web",
+    "Próximamente en la web",
+  ],
   "Local data": ["Dati locali", "Dades locals", "Datos locales"],
   "Your reading, files and notes are stored on this device.": [
     "Letture, file e note sono conservati su questo dispositivo.",

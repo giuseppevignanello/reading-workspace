@@ -1,6 +1,12 @@
-# Deferred offline sync
+# Premium synchronization
 
-This standalone mobile release has no cloud account, billing, AI or synchronization flow. Historical local snapshot and UUID/version formats are preserved for recovery and future explicit API integration. Nothing is uploaded; original files and annotations remain on device. See [current standalone behavior and validation](../standalone.md). Future integration must be separately implemented, preserve all local content and enable sync only after full acknowledgement.
+Free mobile opens immediately in anonymous SQLite mode. Premium users explicitly connect an existing web account. Sync starts after entitlement verification and activation follows [complete snapshot acknowledgement](local-cloud-migration.md). **Sync now** reconciles changes while the app is in the foreground. Foreground resume also attempts sync during a connected session. Tokens stay in memory, so a cold launch opens locally and requires explicit Premium sign-in again. Disconnecting or losing entitlement retains local data and stops transfers. There is no background delivery.
+
+Mobile synchronizes sources, notes, highlights, collections, tags and reading progress through `/api/v1`. The current mobile reading checkpoint is included when syncing. **Save cloud position** on web publishes a bookmark for mobile; unsaved browser scroll is local to that browser. Originals up to 100 MiB can be uploaded by mobile; browser uploads keep their separate 20 MiB limit. Web originals are downloaded on demand to the mobile file cache. Original files already cached remain available locally.
+
+The device retains its record IDs and stable UUIDs. The versioned snapshot push uses SHA-256 receipts and rejects stale dirty records. Pull uses `GET /sync?after_id&since&until`. It applies all returned pages plus the cursor in one SQLite transaction. One local workspace is bound to the first activated account and origin, avoiding accidental uploads to another account. Additional accounts require a separate workspace.
+
+Concurrent edits that conflict are retained locally and reported for review. There is no automatic conflict merge. Existing limits include 20,000 snapshot entries and bounded extracted text. A very large first transfer can require multiple foreground attempts under rate limits. Tests exercise explicit entitlement checks, interrupted upload recovery, exact originals, Unicode locators, local IDs and remote note edits. Signed-device upgrades and commercial store acceptance remain separate checks.
 
 ## iOS Workmanager compile compatibility — 2026-11-13
 

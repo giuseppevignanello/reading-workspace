@@ -24,13 +24,15 @@ export function SubscriptionGate({ user, onChange }: { user: User; onChange: (us
       <section className="subscription-card">
         <p className="eyebrow">QUOLIVRA</p>
         <h1>Cloud workspace requires a subscription</h1>
-        <p>You are signed in as {user.email}. Use the mobile app free with local storage, or activate a cloud subscription to use the web workspace and AI.</p>
+        <p>You are signed in as {user.email}. Activate Premium to use the web workspace.</p>
         <p>Trials and promotional subscriptions have the same cloud access during their active period.</p>
         {error && <p role="alert">{error}</p>}
-        <button disabled={busy} onClick={() => action(async () => {
+        {user.entitlement.checkout_available ? <button disabled={busy} onClick={() => action(async () => {
           const session = await api<{ url: string }>('billing/checkout', 'POST', { request_id: crypto.randomUUID() });
           window.location.assign(session.url);
-        })}>Start cloud subscription</button>
+        })}>Start cloud subscription</button> : (
+          <p>Ask the Quolivra operator to activate Premium for your email, then check your subscription below.</p>
+        )}
         <button disabled={busy} onClick={() => action(async () => onChange(await api<User>('me')))}>Check subscription / resume</button>
         {user.entitlement.provider === 'stripe' && <button disabled={busy} onClick={() => action(async () => {
           const portal = await api<{ url: string }>('billing/portal', 'POST');

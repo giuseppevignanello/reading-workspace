@@ -15,9 +15,9 @@ def cipher(settings):
     return Fernet(settings.storage_key.encode())
 
 
-def put_blob(db, settings, user_id, content):
-    if len(content) > 20 * 1024 * 1024:
-        fail(422, "Files must be at most 20 MiB.")
+def put_blob(db, settings, user_id, content, *, maximum=20 * 1024 * 1024):
+    if len(content) > maximum:
+        fail(422, f"Files must be at most {maximum // (1024 * 1024)} MiB.")
     key = str(uuid.uuid4()) + ".enc"
     folder = Path(settings.storage_path)
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)

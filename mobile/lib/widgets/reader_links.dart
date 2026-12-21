@@ -39,11 +39,11 @@ List<ReaderLink> readerLinks(
   return links;
 }
 
-Future<void> openReaderLink(BuildContext context, Uri uri) async {
+Future<void> openExternalLink(BuildContext context, Uri uri) async {
   try {
     if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
   } catch (_) {
-    // Report native opening failure while retaining the cached reader.
+    // Report native opening failure.
   }
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(

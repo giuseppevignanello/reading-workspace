@@ -99,7 +99,11 @@ export type User = {
 export type Progress = {
   version: number;
   progress_value: number;
-  position_data_json?: { passage_id?: string; page?: number };
+  position_data_json?: {
+    passage_id?: string;
+    page?: number;
+    fraction?: number;
+  };
 };
 export type Citation = {
   document_id: number;

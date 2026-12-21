@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'local_backup.dart';
@@ -11,6 +12,16 @@ import 'package:path/path.dart' as path;
 class LocalStore {
   final Database db;
   LocalStore(this.db);
+
+  static Future<String> resolveInstalledPath(String savedPath) async {
+    if (await File(savedPath).exists()) return savedPath;
+    final candidate = path.join(
+      await getDatabasesPath(),
+      path.basename(savedPath),
+    );
+    return await File(candidate).exists() ? candidate : savedPath;
+  }
+
   static Future<LocalStore> open(int userId, {String? databasePath}) async {
     final database = await openDatabase(
       databasePath ??
@@ -63,6 +74,7 @@ class LocalStore {
     String entity,
     Map<String, dynamic> value, {
     int? key,
+    bool preserveFile = false,
   }) async {
     final id = key ?? value['id'] as int;
     await tx.insert('identities', {
@@ -75,7 +87,8 @@ class LocalStore {
       where: 'record_key=?',
       whereArgs: ['$entity:$id'],
     );
-    if (value['deleted_at'] != null &&
+    if (!preserveFile &&
+        value['deleted_at'] != null &&
         entity != 'notes' &&
         entity != 'documents' &&
         entity != 'highlights') {
@@ -91,7 +104,7 @@ class LocalStore {
       'id': id,
       'payload': jsonEncode(value),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
-    if (entity == 'documents' && value['deleted_at'] != null) {
+    if (!preserveFile && entity == 'documents' && value['deleted_at'] != null) {
       await tx.delete('files', where: 'document_id=?', whereArgs: [id]);
     }
     if (value['deleted_at'] != null ||

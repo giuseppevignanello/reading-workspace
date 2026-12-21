@@ -7,17 +7,20 @@ from sqlalchemy import select
 
 from .billing import save_subscription
 from .config import Settings
-from .db import User, database, lock_user
+from .db import Subscription, User, database, lock_user
 
 
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("key")
-    grant = commands.add_parser("grant")
+    grant = commands.add_parser("grant", help="Grant Premium to an existing web account locally")
     grant.add_argument("email")
     grant.add_argument("--days", type=int, default=30)
     grant.add_argument("--kind", choices=["trial", "promotional"], default="trial")
+    grant.add_argument(
+        "--production", action="store_true", help="Grant on the configured production database"
+    )
     legacy = commands.add_parser("import-legacy")
     legacy.add_argument("--originals", required=True)
     legacy.add_argument("--execute", action="store_true")
@@ -38,21 +41,24 @@ def main():
         print(json.dumps(purge_expired(factory, settings, args.execute)))
         return
     if args.command == "grant":
-        if settings.environment not in {"local", "testing"} or not 1 <= args.days <= 365:
-            parser.error("Development grants require local/testing and 1–365 days.")
+        expected = {"production"} if args.production else {"local", "testing"}
+        if settings.environment not in expected or not 1 <= args.days <= 365:
+            parser.error(
+                "Use --production only with APP_ENV=production. Grant duration is 1–365 days."
+            )
         with factory.begin() as db:
-            user = db.scalar(select(User).where(User.email == args.email))
+            email = args.email.strip().lower()
+            user = db.scalar(select(User).where(User.email == email))
             if not user:
                 parser.error("Register the account first.")
             lock_user(db, user.id)
-            from .db import Subscription
-
             old = db.scalar(
                 select(Subscription).where(
                     Subscription.provider == "manual", Subscription.external_id == str(user.id)
                 )
             )
             start = datetime.now(UTC)
+            end = start + timedelta(days=args.days)
             save_subscription(
                 db,
                 {
@@ -62,12 +68,12 @@ def main():
                     "kind": args.kind,
                     "status": "trialing" if args.kind == "trial" else "active",
                     "starts_at": start.isoformat(),
-                    "ends_at": (start + timedelta(days=args.days)).isoformat(),
+                    "ends_at": end.isoformat(),
                     "cancel_at_period_end": True,
                     "event_version": old.event_version + 1 if old else 1,
                 },
             )
-        print("Development subscription granted.")
+        print(f"Premium access granted to {email} through {end:%Y-%m-%d %H:%M UTC}.")
     elif args.command == "import-legacy":
         from .legacy import import_legacy
 

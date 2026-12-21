@@ -249,7 +249,7 @@ void main() {
   });
 
   testWidgets(
-    'settings exposes local backup actions without service or account UI',
+    'settings exposes local backups and Premium without in-app accounts',
     (tester) async {
       const speechChannel = MethodChannel('reading_workspace/local_speech');
       final messenger =
@@ -266,10 +266,25 @@ void main() {
       expect(find.byTooltip('Pending operations'), findsNothing);
       expect(find.byIcon(Icons.sync_problem), findsNothing);
       await tester.tap(find.byTooltip('Settings'));
-      await tester.pumpAndSettle();
+      await until(
+        tester,
+        () =>
+            find.text('Text size').evaluate().isNotEmpty &&
+            tester
+                    .widgetList<SwitchListTile>(
+                      find.widgetWithText(
+                        SwitchListTile,
+                        'Hide repeated headers',
+                      ),
+                    )
+                    .singleOrNull
+                    ?.onChanged !=
+                null,
+      );
       expect(find.text('Export all local data'), findsOneWidget);
       expect(find.text('Import local backup'), findsOneWidget);
       expect(find.text('Open a previous local workspace'), findsOneWidget);
+      expect(find.text('Quolivra Premium'), findsOneWidget);
       for (final element in find.byType(Text).evaluate()) {
         final text = element.widget as Text;
         expect(
@@ -285,10 +300,6 @@ void main() {
         );
       }
       expect(backendCalls, 0);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pumpAndSettle();
       await finish(tester);
     },
   );

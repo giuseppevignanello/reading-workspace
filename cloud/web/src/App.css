@@ -996,6 +996,21 @@ mark.pink {
   font-size: 13px;
   color: var(--muted);
 }
+.premium-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 24px 0;
+}
+.premium-actions a {
+  padding: 9px 13px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  text-decoration: none;
+}
+.premium-actions a:hover {
+  text-decoration: underline;
+}
 
 /* Reader annotations stay out of the reading column. */
 .reader-layout {

@@ -30,6 +30,7 @@ import type {
 import "./App.css";
 import { MultiSourceAi } from "./MultiSourceAi";
 import { SubscriptionGate } from "./SubscriptionGate";
+import { PremiumLanding } from "./PremiumLanding";
 import { renderHighlights } from "./highlights";
 import { findOccurrences, initialOccurrences } from "./readerSearch";
 function confirmNoteDeletion(note: Note) {
@@ -38,6 +39,13 @@ function confirmNoteDeletion(note: Note) {
       ? "Delete this writing document? Its source notes will remain available."
       : "Delete this note from its source, reading view and note lists? Documents that use it keep a historical copy. Unsaved changes to this note will be discarded.",
   );
+}
+function scrollPassageOffset(element: HTMLElement, fraction: number) {
+  const container = element.closest("main");
+  const offset = element.getBoundingClientRect().height * fraction;
+  if (container && container.scrollHeight > container.clientHeight)
+    container.scrollTop += offset;
+  else window.scrollBy(0, offset);
 }
 const navigation = [
   "Home",
@@ -51,6 +59,14 @@ const navigation = [
   "Settings",
 ];
 export default function App() {
+  const path = window.location.pathname;
+  return path === "/premium" || path === "/premium/" ? (
+    <PremiumLanding />
+  ) : (
+    <Workspace />
+  );
+}
+function Workspace() {
   const [theme, setTheme] = useState<Theme>(savedTheme);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -974,7 +990,10 @@ function Empty({
   );
 }
 function Auth({ onSuccess }: { onSuccess: (u: User) => void }) {
-  const [register, setRegister] = useState(false),
+  const [register, setRegister] = useState(
+      () =>
+        new URLSearchParams(window.location.search).get("auth") === "register",
+    ),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   return (
@@ -1070,6 +1089,7 @@ function Auth({ onSuccess }: { onSuccess: (u: User) => void }) {
             ? "Already have an account? Sign in"
             : "New here? Create an account"}
         </button>
+        <a href="/premium">Explore Quolivra Premium</a>
       </form>
     </div>
   );
@@ -1912,28 +1932,25 @@ function Reader({
       if (id) {
         const el = window.document.getElementById(id);
         if (el) {
+          const fraction =
+            initialMatch || d.open_passage_id
+              ? 0
+              : id === saved?.passage_id
+                ? saved.fraction
+                : Math.min(
+                    1,
+                    Math.max(0, progress?.position_data_json?.fraction ?? 0),
+                  );
           (el.querySelector(".search-match") ?? el).scrollIntoView({
             block: initialMatch ? "center" : "start",
           });
-          if (
-            !initialMatch &&
-            !d.open_passage_id &&
-            id === saved?.passage_id &&
-            saved.fraction > 0
-          ) {
-            const container = el.closest("main");
-            const offset = el.getBoundingClientRect().height * saved.fraction;
-            if (container && container.scrollHeight > container.clientHeight)
-              container.scrollTop += offset;
-            else window.scrollBy(0, offset);
+          if (fraction > 0) {
+            scrollPassageOffset(el, fraction);
           }
           setActivePassage(id);
           currentPosition.current = {
             passage_id: id,
-            fraction:
-              !d.open_passage_id && id === saved?.passage_id
-                ? saved.fraction
-                : 0,
+            fraction,
           };
         }
       }
@@ -2064,6 +2081,10 @@ function Reader({
     0,
     (d.passages ?? []).findIndex((p) => p.id === activePassage),
   );
+  const cloudPosition = progress.position_data_json;
+  const cloudPassage = d.passages?.find(
+    (passage) => passage.id === cloudPosition?.passage_id,
+  );
   function navigatePassage(id: string) {
     setActivePassage(id);
     setSelection(null);
@@ -2129,12 +2150,12 @@ function Reader({
       setBusy(false);
     }
   }
-  async function mark(passage_id: string, value: number) {
+  async function mark(passage_id: string, value: number, fraction?: number) {
     await action(async () => {
       const p = await api<Progress>(`documents/${d.id}/progress`, "PUT", {
         version: progress.version,
         progress_value: value,
-        position_data_json: { passage_id },
+        position_data_json: { passage_id, fraction },
       });
       setProgress(p);
       await onRefresh();
@@ -2167,6 +2188,25 @@ function Reader({
       <div className="reader-main">
         <div className="reader-toolbar">
           <button onClick={onBack}>← Library</button>
+          <button
+            disabled={busy || !activePassage || !d.passages?.length}
+            onClick={() => {
+              const fraction =
+                currentPosition.current?.passage_id === activePassage
+                  ? currentPosition.current.fraction
+                  : 0;
+              const value =
+                progress.progress_value === 1
+                  ? 1
+                  : Math.min(
+                      (activeIndex + fraction) / d.passages!.length,
+                      0.999999,
+                    );
+              void mark(activePassage, value, fraction);
+            }}
+          >
+            Save cloud position
+          </button>
           <button
             className="reader-tools-toggle"
             onClick={() => {
@@ -2461,6 +2501,29 @@ function Reader({
           Passage {d.passages?.length ? activeIndex + 1 : 0}/
           {d.passages?.length ?? 0}
         </span>
+        {cloudPassage && (
+          <button
+            onClick={() => {
+              const element = window.document.getElementById(cloudPassage.id);
+              if (!element) return;
+              const fraction = Math.min(
+                1,
+                Math.max(0, cloudPosition?.fraction ?? 0),
+              );
+              setActivePassage(cloudPassage.id);
+              currentPosition.current = {
+                passage_id: cloudPassage.id,
+                fraction,
+              };
+              setSelection(null);
+              window.getSelection()?.removeAllRanges();
+              element.scrollIntoView({ block: "start" });
+              if (fraction > 0) scrollPassageOffset(element, fraction);
+            }}
+          >
+            Go to cloud position
+          </button>
+        )}
         <div className="checkpoint-buttons">
           {d.passages
             ?.filter((p) =>

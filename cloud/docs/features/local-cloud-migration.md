@@ -2,7 +2,7 @@
 
 ## User behavior
 
-The cloud service retains full-snapshot migration and sync endpoints for web/future independently deployed clients. The standalone mobile app cannot upload, subscribe or switch to sync. It retains all original files, annotations, identities, outbox and interrupted snapshots locally. Future integration must be explicit and enable sync only after full server acknowledgement and atomic local application.
+The cloud service provides full-snapshot migration and sync endpoints. Mobile starts synchronization after the user explicitly connects an active Premium account. The app preserves original files, annotations, identities, outbox and legacy interrupted snapshots locally. Opening the Premium landing or activating a web account in the browser starts no migration.
 
 ## API/data contracts
 
@@ -10,9 +10,9 @@ The cloud service retains full-snapshot migration and sync endpoints for web/fut
 
 `POST /migrations/{id}/records` stages 1–50 exact `payload_json` UTF-8 strings, checking hashes before persistence and preserving unknown metadata in `local_snapshot`. Maximum four million characters per record and two million extracted document characters. Relationships use UUIDs. Empty drafts, formatted bodies, stable canonical `note_key`, quotations/locators, tombstones and source representations survive.
 
-`POST /migrations/{id}/files/{localId}` verifies multipart bytes/hash/size against the document manifest; at most 20 MiB. `GET /migrations/{id}` reports receipt hashes. `POST /migrations/{id}/complete` verifies every record/original and imports all relationships atomically. Missing content, foreign IDs, duplicate canonical note identities or version conflicts roll back. An unchanged local record receives current cloud state; edited stale records return 409 with `current`. Deleted cloud content cannot be resurrected by an edited live snapshot. Source cascades retain independent drafts/references. Repeating completion returns its original acknowledgement, including mappings and authoritative records.
+`POST /migrations/{id}/files/{localId}` verifies multipart bytes/hash/size against the document manifest; at most 100 MiB. Direct browser uploads remain bounded to 20 MiB. `GET /migrations/{id}` reports receipt hashes. `POST /migrations/{id}/complete` verifies every record/original and imports all relationships atomically. Missing content, foreign IDs, duplicate canonical note identities or version conflicts roll back. An unchanged local record receives current cloud state; edited stale records return 409 with `current`. Deleted cloud content cannot be resurrected by an edited live snapshot. Source cascades retain independent drafts/references. Repeating completion returns its original acknowledgement, including mappings and authoritative records.
 
-Every endpoint requires owner authentication and active subscription. A future client must validate every mapping and unchanged local record/file set, apply IDs/relations/files atomically while retaining UUIDs, and only then clear its snapshot/enable sync. No automatic conflict merge exists.
+Every endpoint requires owner authentication and active subscription. The mobile client validates the full mapping and authoritative record set, applies the mapping transactionally alongside the unchanged local IDs, and enables sync after complete acknowledgement and pull. It retains SQLite and its original files. No automatic conflict merge exists.
 
 ## Explicit previous-server transfer
 

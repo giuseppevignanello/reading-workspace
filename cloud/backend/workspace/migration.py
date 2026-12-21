@@ -89,7 +89,7 @@ def validate_record(kind, payload):
         if (
             not isinstance(payload.get("title"), str)
             or not 1 <= len(payload["title"]) <= 255
-            or payload.get("type") not in {"web_article", "pdf", "epub", "text"}
+            or payload.get("type") not in {"web_article", "pdf", "epub", "mobi", "text", "external"}
             or payload.get("extraction_status")
             not in {"queued", "processing", "ready", "partial", "failed", "unsupported"}
             or payload.get("reading_status") not in {"unread", "reading", "completed"}
@@ -146,6 +146,8 @@ def validate_record(kind, payload):
         fail(422, "Unsupported snapshot entity.")
     if payload.get("deleted_at"):
         timestamp(payload["deleted_at"])
+    if kind in {"highlights", "reading_progress"} and payload.get("document_id") is None:
+        fail(422, "A source relationship is required.")
     for field in ("document_id", "highlight_id"):
         if payload.get(field) is not None:
             valid_uuid(payload[field])
@@ -241,6 +243,16 @@ def complete(db, settings, batch):
             )
             remote_id = identity.remote_id if identity else payload.get("remote_id")
             item = own(db, uid, kind, remote_id, True) if remote_id else None
+            if kind == "reading_progress" and item is None:
+                document_id = resolve("documents", payload.get("document_id"))
+                item = next(
+                    (
+                        row
+                        for row in rows(db, uid, kind, True)
+                        if row.data["document_id"] == document_id
+                    ),
+                    None,
+                )
             if item and item.id in maps[kind].values():
                 fail(422, "Two records cannot overwrite one cloud identity.")
             skip = bool(item and (item.deleted_at or payload.get("local_dirty") is False))

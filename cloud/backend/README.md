@@ -7,7 +7,7 @@ FastAPI, SQLAlchemy, Alembic and durable database jobs. See [project setup](../R
 - Worker: `python -m workspace.worker` (`--once` processes at most one job)
 - Tests: `pytest`
 - Key: `python -m workspace.cli key`
-- Local grant: `python -m workspace.cli grant EMAIL --days 30`
+- Local Premium grant after web signup: `python -m workspace.cli grant EMAIL --kind promotional --days 30`
 - Data import: `python -m workspace.cli import-legacy --originals /ABSOLUTE/PRIVATE/STORAGE` (dry run; opt into `--execute` after backup/rehearsal)
 
 The importer reads `LEGACY_DATABASE_URL` and `LEGACY_STORAGE_KEY` from the environment. Never commit these. It validates every original before database writes, copies records and relationships atomically, preserves old content/staging in encrypted recovery archives, and leaves the previous database and originals unchanged. An occupied target is rejected. Reset sessions and review the returned new identity mappings before connecting other clients.

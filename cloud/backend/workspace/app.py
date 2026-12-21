@@ -46,6 +46,7 @@ def transaction(factory):
 
 
 PREFIX = "/api/v1"
+MAX_MIGRATION_FILE = 100 * 1024 * 1024
 
 
 def create_app(settings=None):
@@ -86,7 +87,10 @@ def create_app(settings=None):
     async def private_response(request, call_next):
         # Fail before body parsing at a bounded request size, including chunked requests.
         maximum = (
-            26 * 1024 * 1024
+            MAX_MIGRATION_FILE + 1024 * 1024
+            if request.url.path.startswith(PREFIX + "/migrations/")
+            and "/files/" in request.url.path
+            else 26 * 1024 * 1024
             if "/files/" in request.url.path or request.url.path == PREFIX + "/documents"
             else 210 * 1024 * 1024
             if "/records" in request.url.path
@@ -373,9 +377,7 @@ def create_app(settings=None):
                     },
                 )
             if path == "export" and method == "GET":
-                response.headers["Content-Disposition"] = (
-                    'attachment; filename="quolivra.json"'
-                )
+                response.headers["Content-Disposition"] = 'attachment; filename="quolivra.json"'
                 return {
                     "exported_at": now(),
                     "user": {"name": user.name, "email": user.email, "locale": user.locale},
@@ -442,13 +444,16 @@ def create_app(settings=None):
                         key = "documents:" + local_id
                         if not entry or not entry.get("file_hash") or key not in batch.staged:
                             fail(422, "Original is not in manifest or record is missing.")
-                        content, _ = await read_upload(form)
+                        content, _ = await read_upload(form, maximum=MAX_MIGRATION_FILE)
                         sha = hashlib.sha256(content).hexdigest()
                         if sha != entry["file_hash"] or len(content) != entry["file_size"]:
                             fail(422, "Original integrity check failed.")
                         staged = copy.deepcopy(batch.staged)
                         staged[key].update(
-                            file_hash=sha, file_storage_key=put_blob(db, settings, uid, content)
+                            file_hash=sha,
+                            file_storage_key=put_blob(
+                                db, settings, uid, content, maximum=MAX_MIGRATION_FILE
+                            ),
                         )
                         batch.staged = staged
                         return {"local_id": local_id, "file_hash": sha}
@@ -632,6 +637,37 @@ def create_app(settings=None):
             if path == "sync":
                 if method == "GET":
                     cutoff = timestamp(request.query_params.get("until", now())).isoformat()
+                    if "after_id" in request.query_params:
+                        after_id = (
+                            number(request.query_params["after_id"])
+                            if request.query_params["after_id"] != "0"
+                            else 0
+                        )
+                        selection = (
+                            select(Entity)
+                            .where(
+                                Entity.user_id == uid,
+                                Entity.kind.in_(d.KINDS),
+                                Entity.id > after_id,
+                                Entity.updated_at <= cutoff,
+                            )
+                            .order_by(Entity.id)
+                            .limit(11)
+                        )
+                        if request.query_params.get("since"):
+                            since = timestamp(request.query_params["since"]).isoformat()
+                            selection = selection.where(Entity.updated_at >= since)
+                        records = db.scalars(selection).all()
+                        return {
+                            "cursor": cutoff,
+                            "next_after_id": records[9].id if len(records) > 10 else None,
+                            **{
+                                kind: [
+                                    d.public(db, item) for item in records[:10] if item.kind == kind
+                                ]
+                                for kind in d.KINDS
+                            },
+                        }
                     since = (
                         timestamp(request.query_params["since"]).replace(microsecond=0).isoformat()
                         if request.query_params.get("since")
@@ -703,13 +739,13 @@ def number(value):
         fail(422, "Expected a positive integer.")
 
 
-async def read_upload(form):
+async def read_upload(form, *, maximum=20 * 1024 * 1024):
     if not form or not hasattr(form.get("file"), "read"):
         fail(422, "An original file is required.")
     upload = form["file"]
-    content = await upload.read(20 * 1024 * 1024 + 1)
-    if len(content) > 20 * 1024 * 1024:
-        fail(422, "Files must be at most 20 MiB.")
+    content = await upload.read(maximum + 1)
+    if len(content) > maximum:
+        fail(422, f"Files must be at most {maximum // (1024 * 1024)} MiB.")
     return content, (upload.filename or "document")
 
 

@@ -2,11 +2,11 @@
 
 ## User behavior
 
-Web supports registration/login/logout, name/locale/AI-consent updates and password-confirmed account deletion. Registration grants no cloud subscription. Export and subscription recovery remain available when cloud access expires. Mobile is an independent local application and exposes no account flow.
+Web supports registration/login/logout, name/locale/AI-consent updates and password-confirmed account deletion. The public Premium landing can open web registration directly with `/?auth=register`. Registration grants no cloud subscription. Export and subscription recovery remain available when cloud access expires. Configured mobile builds can sign in to an existing account to start Premium sync. Mobile stays anonymous by default and stores the bearer token only in memory.
 
 ## API/data contracts and implementation
 
-`POST /auth/register` and `/auth/login` preserve existing payloads and user/entitlement JSON; web obtains `/api/v1/auth/csrf` and sends `X-XSRF-TOKEN`. An opaque HTTP-only `rw_session` cookie identifies a hashed, expiring database session. SameSite=Lax and secure cookies apply; production requires HTTPS. Unsafe session requests verify the server-bound CSRF token. Login/register check the configured first-party Origin and double-submit token. Future API consumers may explicitly request a bearer session; current mobile transport cannot do so. Passwords use salted scrypt, minimum 12 characters with letters/numbers; legacy bcrypt hashes remain verifiable after import. Session lifetime is 30 days. Profile serialization never includes password/session hashes.
+`POST /auth/register` and `/auth/login` preserve existing payloads and user/entitlement JSON. Web obtains `/api/v1/auth/csrf` and sends `X-XSRF-TOKEN`. An opaque HTTP-only `rw_session` cookie identifies a hashed, expiring database session. SameSite=Lax and secure cookies apply; production requires HTTPS. Unsafe cookie-session requests verify the server-bound CSRF token. The native client logs in with `client: mobile` over the configured HTTPS origin and uses the returned bearer credential for versioned sync. Each content route checks subscription server-side. Passwords use salted scrypt, minimum 12 characters with letters/numbers; legacy bcrypt hashes remain verifiable after import. Server session lifetime is 30 days. Profile serialization never includes password/session hashes.
 
 `GET|PATCH|DELETE /me` and `POST /auth/logout` retain owner semantics. Account deletion requires the current password and verified renewal cancellation for live external subscriptions. It removes cloud content/sessions/private objects and leaves device storage outside its scope. Implementation: `workspace/app.py`, `security.py`, `db.py`.
 

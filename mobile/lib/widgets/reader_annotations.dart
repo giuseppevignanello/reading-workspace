@@ -67,7 +67,7 @@ class _ReaderAnnotationsState extends State<ReaderAnnotations> {
     final link = linkAt(start, end);
     if (link == null) return null;
     final recognizer = TapGestureRecognizer()
-      ..onTap = () => openReaderLink(context, link.uri);
+      ..onTap = () => openExternalLink(context, link.uri);
     _recognizers.add(recognizer);
     return recognizer;
   }

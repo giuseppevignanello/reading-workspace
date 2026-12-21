@@ -66,6 +66,75 @@ def test_empty_and_repeated_completion(paid):
     assert first.json()["status"] == "completed"
 
 
+def test_mobile_original_and_keyset_sync_are_visible_to_web(app, paid):
+    doc, progress = str(uuid.uuid4()), str(uuid.uuid4())
+    original = b"original mobile data" + b"x" * (20 * 1024 * 1024)
+    batch = snapshot(
+        paid,
+        [
+            ("documents", doc, document(type="mobi", has_file=True)),
+            (
+                "reading_progress",
+                progress,
+                {
+                    "document_id": doc,
+                    "version": 0,
+                    "progress_value": 0.6,
+                    "position_data_json": {"passage_id": "p0", "fraction": 0.6},
+                },
+            ),
+        ],
+        {doc: original},
+    )
+    uploaded = paid.post(
+        f"/api/v1/migrations/{batch}/files/{doc}", files={"file": ("source.mobi", original)}
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    result = paid.post(f"/api/v1/migrations/{batch}/complete")
+    assert result.status_code == 200, result.text
+    did = result.json()["mappings"]["documents"][doc]
+    account = paid.get("/api/v1/me").json()
+    session = paid.post(
+        "/api/v1/auth/login",
+        json={
+            "email": account["email"],
+            "password": "ReadingPassword123",
+            "client": "mobile",
+        },
+    )
+    assert session.status_code == 200, session.text
+    saved = paid.get(f"/api/v1/documents/{did}/progress").json()
+    assert saved["position_data_json"]["fraction"] == 0.6
+    assert paid.get(f"/api/v1/documents/{did}/file").content == original
+    for index in range(10):
+        response = paid.post("/api/v1/notes", json={"body": f"Web note {index}"})
+        assert response.status_code == 201, response.text
+    with TestClient(app) as mobile:
+        mobile.headers["Authorization"] = f"Bearer {session.json()['token']}"
+        first = mobile.get("/api/v1/sync?after_id=0").json()
+    assert first["next_after_id"]
+    # Updating a first-page row past the cutoff must not skip the following row.
+    note = first["notes"][0]
+    assert (
+        paid.patch(
+            f"/api/v1/notes/{note['id']}", json={"version": note["version"], "body": "Edited"}
+        ).status_code
+        == 200
+    )
+    second = paid.get(
+        "/api/v1/sync",
+        params={"after_id": first["next_after_id"], "until": first["cursor"]},
+    ).json()
+    assert len(first["notes"] + second["notes"]) == 10
+    assert second["next_after_id"] is None
+    latest = paid.get("/api/v1/sync", params={"after_id": 0, "since": first["cursor"]}).json()
+    assert [row["body"] for row in latest["notes"]] == ["Edited"]
+    with TestClient(app) as free:
+        register(free, "free-sync@example.test")
+        assert free.get("/api/v1/sync?after_id=0").status_code == 402
+        assert free.get(f"/api/v1/documents/{did}/file").status_code == 402
+
+
 def test_complete_snapshot_requires_every_original_and_preserves_relationships(app, paid):
     doc, note, highlight, draft = [str(uuid.uuid4()) for _ in range(4)]
     key = str(uuid.uuid4())

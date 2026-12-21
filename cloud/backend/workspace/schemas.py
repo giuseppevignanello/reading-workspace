@@ -105,7 +105,7 @@ class ManifestEntry(Input):
     local_id: str
     payload_hash: str = Field(pattern="^[a-f0-9]{64}$")
     file_hash: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
-    file_size: int | None = Field(default=None, ge=0, le=20971520)
+    file_size: int | None = Field(default=None, ge=0, le=100 * 1024 * 1024)
 
 
 class Manifest(Input):

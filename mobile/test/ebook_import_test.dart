@@ -274,6 +274,16 @@ void main() {
         expect(doc['type'], 'mobi');
         final uuid = await store.identity('documents', id);
         await repo.createNote('Retained', documentId: id);
+        // An older installation can already have an extracted passage cached.
+        // Seed that representation before creating its passage annotation.
+        final passages = [
+          {'id': 'p0', 'type': 'p', 'text': 'Prior quotation'},
+        ];
+        await store.put('documents', {
+          ...doc,
+          'passages': passages,
+          'extracted_text': 'Prior quotation',
+        });
         await repo.highlight(id, 'Prior quotation', {
           'passage_id': 'p0',
           'start': 0,
@@ -283,6 +293,7 @@ void main() {
         await expectLater(repo.retryLocal(doc), throwsFormatException);
         expect(await store.identity('documents', id), uuid);
         expect((await store.all('notes')).single['body'], 'Retained');
+        expect((await store.get('documents', id))!['passages'], passages);
         expect(await store.all('highlights'), highlights);
         expect(await repo.download(id), bytes);
         expect(

@@ -16,6 +16,7 @@ This directory is the durable reference for users and future implementation work
 - [API](api.md): authentication, endpoints, payloads, errors, locators, and synchronization.
 - [Testing](testing.md): automated suites and manual checks.
 - [Deployment and backup](deployment.md): runtime roles, queues, storage, keys, recovery, and retention.
+- [AWS and mobile rollout](aws-premium-rollout.md): production hosting, Premium grants, and in-place store update acceptance.
 - [Release checklist](release-checklist.md): explicit gates before controlled launch.
 
 ## Features
@@ -64,3 +65,5 @@ Do not turn a source implementation into a completion claim without the document
 - [Python cloud and independent mobile](decisions/022-python-and-independent-projects.md)
 
 - [External bibliographic sources](decisions/023-external-source-notebooks.md)
+- [Premium web preview](decisions/027-premium-web-preview.md)
+- [Premium mobile synchronization](decisions/028-premium-mobile-sync.md)

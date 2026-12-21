@@ -187,7 +187,10 @@ function selectPassage(element: Element) {
   window.getSelection()!.addRange(range);
   fireEvent.mouseUp(element);
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
+});
 describe("Quolivra", () => {
   it("opens a general search result at the marked phrase and supports reader match navigation", async () => {
     const fetchMock = workspaceFixture([], [], {
@@ -1314,6 +1317,34 @@ describe("Quolivra", () => {
     expect(await screen.findByText("queued")).toBeInTheDocument();
     expect(documents).toHaveLength(1);
   });
+  it("opens the public Premium landing without calling the workspace API", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    window.history.replaceState(null, "", "/premium");
+    render(<App />);
+    expect(
+      screen.getByRole("heading", { name: "Quolivra Premium" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Create a web account" }),
+    ).toHaveAttribute("href", "/?auth=register");
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("opens registration directly from the Premium signup link", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 401 })),
+    );
+    window.history.replaceState(null, "", "/?auth=register");
+    render(<App />);
+    expect(
+      await screen.findByRole("button", { name: "Create account" }),
+    ).toBeVisible();
+  });
   it("keeps unpaid accounts out of the workspace without loading sources", async () => {
     const fetchMock = vi.fn(
       async () =>
@@ -1332,6 +1363,10 @@ describe("Quolivra", () => {
       name: "Cloud workspace requires a subscription",
     });
     expect(fetchMock.mock.calls).toHaveLength(1);
+    expect(
+      screen.queryByRole("button", { name: "Start cloud subscription" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/operator to activate Premium/i)).toBeVisible();
     expect(screen.queryByText("YOUR WORKSPACE")).not.toBeInTheDocument();
   });
   it("preserves Unicode offsets when rendering a highlight", () => {
@@ -1559,6 +1594,40 @@ describe("device preferences and automatic resume", () => {
       ),
     ).toBe(false);
     rect.mockRestore();
+  });
+  it("publishes the current passage and fraction to the cloud on request", async () => {
+    const calls = workspaceFixture([], [], {
+      passages: [
+        { id: "p0", type: "p", text: "Earlier passage" },
+        { id: "p1", type: "p", text: "Current passage" },
+      ],
+    });
+    window.localStorage.setItem("reading.active:1", "7");
+    render(<App />);
+    await screen.findByText("Current passage");
+    const rect = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        return this.id === "p1"
+          ? new DOMRect(0, -500, 500, 2000)
+          : new DOMRect(0, -1200, 500, 200);
+      });
+    try {
+      fireEvent.scroll(window);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Save cloud position" }),
+      );
+      await waitFor(() => {
+        const request = calls.mock.calls.find(
+          ([url, init]) => url.endsWith("/progress") && init?.method === "PUT",
+        );
+        expect(JSON.parse(request?.[1]?.body as string)).toMatchObject({
+          position_data_json: { passage_id: "p1", fraction: 0.25 },
+        });
+      });
+    } finally {
+      rect.mockRestore();
+    }
   });
   it("removes a deleted document session and safely keeps Home", async () => {
     const base = workspaceFixture();

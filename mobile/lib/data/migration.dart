@@ -1,11 +1,11 @@
 import 'dart:convert';
 
+import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import 'repository.dart';
 import 'local_content.dart';
 
-/// Retained local snapshot format for recovery and a future explicit integration.
 class WorkspaceMigrator {
   final WorkspaceRepository repo;
   WorkspaceMigrator(this.repo);
@@ -17,32 +17,56 @@ class WorkspaceMigrator {
     'notes',
     'reading_progress',
   ];
-  Future<Map<String, dynamic>> snapshot() async {
-    final saved = await repo.store.meta('migration_snapshot');
+  static const premiumSnapshot = 'premium_snapshot_v1';
+
+  Future<Map<String, dynamic>> snapshot({bool premium = false}) async {
+    final key = premium ? premiumSnapshot : 'migration_snapshot';
+    final saved = await repo.store.meta(key);
     if (saved != null) return Map<String, dynamic>.from(jsonDecode(saved));
+    final workspaceId = await repo.store.workspaceId();
     final rows = <Map<String, dynamic>>[];
     final uuids = <String, Map<int, String>>{};
-    for (final entity in entities) {
-      uuids[entity] = {};
-      for (final row in await repo.store.db.query(
-        'records',
-        where: 'entity=?',
-        whereArgs: [entity],
-      )) {
-        final id = row['id'] as int;
-        uuids[entity]![id] = await repo.store.identity(entity, id);
+    return repo.store.db.transaction((tx) async {
+      final records = await tx.query('records', orderBy: 'entity, id');
+      for (final row in records) {
+        await tx.insert('identities', {
+          'entity': row['entity'],
+          'id': row['id'],
+          'uuid': const Uuid().v4(),
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
-    }
-    for (final entity in entities) {
-      for (final row in await repo.store.db.query(
-        'records',
-        where: 'entity=?',
-        whereArgs: [entity],
-      )) {
+      for (final entity in entities) {
+        uuids[entity] = {
+          for (final row in await tx.query(
+            'identities',
+            where: 'entity=?',
+            whereArgs: [entity],
+          ))
+            row['id'] as int: row['uuid'] as String,
+        };
+      }
+      for (final row in records) {
+        final entity = row['entity'] as String;
+        if (!entities.contains(entity)) continue;
         final id = row['id'] as int;
         final payload = Map<String, dynamic>.from(
           jsonDecode(row['payload'] as String),
         );
+        if (premium) {
+          final remoteId = payload.remove('premium_remote_id');
+          final version = payload.remove('premium_cloud_version');
+          payload.remove('remote_id');
+          payload.remove('cloud_version');
+          if (remoteId != null) {
+            payload['remote_id'] = remoteId;
+            payload['cloud_version'] = version;
+            // The server already has this immutable original.
+            payload.remove('has_file');
+            payload['local_dirty'] = payload['local_dirty'] == true;
+          } else {
+            payload['local_dirty'] = true;
+          }
+        }
         if (payload['metadata_json'] is Map) {
           payload['metadata_json'] = {
             ...Map<String, dynamic>.from(payload['metadata_json']),
@@ -63,6 +87,9 @@ class WorkspaceMigrator {
           }
         }
         if (entity == 'documents') {
+          if (premium && payload['type'] == 'external') {
+            payload.putIfAbsent('extraction_status', () => 'ready');
+          }
           payload['collection_ids'] = [
             for (final group in payload['collections'] as List? ?? [])
               uuids['collections']![group['id']],
@@ -72,15 +99,20 @@ class WorkspaceMigrator {
               uuids['tags']![tag['id']],
           ];
         }
-        final json = jsonEncode(payload);
-        final bytes = entity == 'documents'
-            ? await repo.store.cachedFile(id)
-            : null;
+        final files =
+            entity == 'documents' && (!premium || payload['remote_id'] == null)
+            ? await tx.query('files', where: 'document_id=?', whereArgs: [id])
+            : const [];
+        final bytes = files.isEmpty ? null : files.single['bytes'] as List<int>;
+        if (premium && payload['deleted_at'] != null && bytes == null) {
+          payload.remove('has_file');
+        }
         if (payload['has_file'] == true && bytes == null) {
           throw StateError(
             'Download the original file before switching modes.',
           );
         }
+        final json = jsonEncode(payload);
         rows.add({
           'entity': entity,
           'id': id,
@@ -92,19 +124,16 @@ class WorkspaceMigrator {
           if (bytes != null) 'file_size': bytes.length,
         });
       }
-    }
-    final snapshot = <String, dynamic>{
-      'id': const Uuid().v4(),
-      'workspace_id': await repo.store.workspaceId(),
-      'rows': rows,
-    };
-    await repo.store.setMeta('migration_snapshot', jsonEncode(snapshot));
-    return snapshot;
-  }
-
-  Future<void> run() async {
-    throw StateError(
-      'Cloud migration is deferred in the standalone mobile application.',
-    );
+      final snapshot = <String, dynamic>{
+        'id': const Uuid().v4(),
+        'workspace_id': workspaceId,
+        'rows': rows,
+      };
+      await tx.insert('metadata', {
+        'key': key,
+        'value': jsonEncode(snapshot),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      return snapshot;
+    });
   }
 }
