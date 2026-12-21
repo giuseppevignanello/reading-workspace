@@ -2,6 +2,8 @@
 
 This runbook uses an HTTPS Application Load Balancer in front of one EC2 instance, encrypted EBS for private originals, and private Amazon RDS for PostgreSQL. Web and API share an origin such as `https://reading.example.com`. This pilot topology has one application host and one mounted originals volume. Deploy the API, worker and web before the mobile build. The mobile app also works with no cloud origin configured.
 
+For a pilot without a purchased domain, use the [DuckDNS and Caddy setup](#duckdns-and-caddy-pilot) in place of the ALB, ACM, Route 53 and Nginx steps. The database, backend, worker, backups and signed mobile acceptance steps still apply.
+
 ## 1. Provision AWS
 
 1. Use one Region. Put the internet-facing ALB in two public subnets. Use an ACM certificate for the actual host, an HTTPS listener on 443, and an HTTP-to-HTTPS redirect on 80. Point the hostname to the ALB with a Route 53 alias or your DNS provider. Use the same hostname for the app, Vite build and API. [ALB HTTPS and security groups](https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/infrastructure-security.html) · [Route 53 alias](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-to-elb-load-balancer.html)
@@ -90,6 +92,49 @@ docker exec quolivra-api python -m workspace.cli grant reader@example.com \
 ```
 
 To roll back cloud code, retain access to the last tagged image and browser build. Keep the originals mount and database in place if compatible. For a data restore, stop writers and restore PostgreSQL, originals and the matching storage key into an isolated environment before cutover. Back up PostgreSQL and EBS together while writes are paused, and validate a restore before promoting the first production build.
+
+## DuckDNS and Caddy pilot
+
+1. Pick an available name such as `quolivra-pilot.duckdns.org`. In AWS, put EC2 in a public subnet with a route to an internet gateway and associate a regional Elastic IP. Allow inbound TCP 80 and 443 on its security group. Manage the host through Session Manager and leave the API on loopback. Keep RDS in two private subnets through its DB subnet group and allow TCP 5432 from the EC2 security group only. [Elastic IP and pricing](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/elastic-ip-addresses-eip.html) · [Session Manager prerequisites](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-prerequisites.html)
+2. Set the DuckDNS entry's IPv4 address to the **Elastic IP** in the DuckDNS dashboard. Check `dig +short A quolivra-pilot.duckdns.org` and `dig +short AAAA quolivra-pilot.duckdns.org`. For an IPv4-only instance, the A result should equal the Elastic IP and the AAAA result should be empty. An Elastic IP lets you keep the record stable without putting a DuckDNS update token on the host. [DuckDNS](https://www.duckdns.org/spec.jsp)
+3. Use the actual HTTPS hostname in `WEB_URL` in the cloud env files. Build and start the API and worker from section 2, and publish `web/dist/` to `/var/www/quolivra/current/`. Install Caddy with its system service and place this configuration in `/etc/caddy/Caddyfile`, substituting your hostname. Caddy obtains and renews the public TLS certificate once the hostname resolves and validation traffic reaches the instance. [Caddy installation](https://caddyserver.com/docs/install) · [Automatic HTTPS](https://caddyserver.com/docs/automatic-https)
+
+```caddyfile
+quolivra-pilot.duckdns.org {
+    @backend path /up /api /api/*
+    handle @backend {
+        reverse_proxy 127.0.0.1:8000
+    }
+
+    handle {
+        root * /var/www/quolivra/current
+        try_files {path} /index.html
+        file_server
+    }
+}
+```
+
+Run `sudo caddy validate --config /etc/caddy/Caddyfile`, then reload the Caddy service. Verify `curl -fsS https://quolivra-pilot.duckdns.org/up` and open `/premium` in a browser. Create a pilot account, grant Premium and verify an original download and note round trip before the mobile tests. Set `QUOLIVRA_CLOUD_ORIGIN` to this same HTTPS origin on both signed test builds. Workspaces bind to the origin and account during activation, so use a separate test workspace if you plan to move the service to a different hostname.
+
+## Pilot on the existing EC2 instance
+
+The pilot at `https://quolivra-pilot.duckdns.org` runs on one Ubuntu 22.04 EC2 instance. Release `a8ffac6` uses Nginx and Certbot webroot, the distribution's PostgreSQL 14 package and an independently installed Python 3.12 runtime. The public web root is `/var/www/quolivra/current`, the backend and virtual environment are in `/opt/quolivra/backend`, and the Nginx virtual host is `/etc/nginx/sites-available/quolivra-pilot`. The current Nginx request limit is 102 MiB. Keep using the verified HTTPS hostname for this pilot. If the public IP changes, update the DuckDNS record.
+
+The `quolivra-api` systemd service reads its environment from root-only `/etc/quolivra/app.env`. It runs one Uvicorn worker on `127.0.0.1:8000`. Database `quolivra` accepts Unix-socket connections. The service uses the unprivileged peer-authenticated `quolivra` role, while the PostgreSQL owner runs Alembic migrations. The original files directory is `/var/lib/quolivra/originals`. Preserve the database, that directory and the matching storage key when backing up or migrating. Restore verification is pending.
+
+After the user registers on the web, run this from the EC2 shell with the account email:
+
+```sh
+sudo systemd-run --pipe --wait --collect \
+  -p User=quolivra -p WorkingDirectory=/opt/quolivra/backend \
+  -p EnvironmentFile=/etc/quolivra/app.env \
+  /opt/quolivra/backend/.venv/bin/python -m workspace.cli grant reader@example.com \
+  --kind promotional --days 30 --production
+```
+
+For an original or article queued by the web UI, run `sudo systemctl start quolivra-worker.service` to process one available extraction job. The worker runs on demand for the pilot. Certbot's snap timer schedules certificate renewal, and the scoped deploy hook validates and reloads Nginx after renewal for the pilot certificate.
+
+The deployed release returned HTTP 200 on `/premium`, a successful database check on `/up`, a secure CSRF cookie, and HTTP 401 on the anonymous documents request. Once the account has Premium, check access, original download and note round trip before validating the signed builds on physical devices.
 
 ## 3. Upgrade existing mobile installs
 

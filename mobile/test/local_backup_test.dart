@@ -99,6 +99,9 @@ void main() {
   });
 
   test('complete round trip preserves raw data, files, UUIDs, locators and preferences', () async {
+    final original = Uint8List(3 * 1024 * 1024 + 17);
+    original[original.length - 1] = 255;
+    await source.file(-1, original);
     final bytes = await source.exportArchive(
       preferences: {'app_theme': 'dark', 'audio_language': 'it-IT'},
       pendingShares: ['https://example.org/article'],
@@ -111,7 +114,7 @@ void main() {
     for (final row in await source.db.query('metadata')) {
       expect(await target.meta(row['key'] as String), row['value']);
     }
-    expect(await target.cachedFile(-1), await source.cachedFile(-1));
+    expect(await target.cachedFile(-1), original);
     expect(await target.readerPosition(-1), await source.readerPosition(-1));
     expect(await target.activeReader(), await source.activeReader());
     expect((await target.search('Preserved')).single['id'], -2);

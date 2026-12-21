@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import 'repository.dart';
 import 'local_content.dart';
+import 'store.dart';
 
 class WorkspaceMigrator {
   final WorkspaceRepository repo;
@@ -99,11 +100,10 @@ class WorkspaceMigrator {
               uuids['tags']![tag['id']],
           ];
         }
-        final files =
+        final bytes =
             entity == 'documents' && (!premium || payload['remote_id'] == null)
-            ? await tx.query('files', where: 'document_id=?', whereArgs: [id])
-            : const [];
-        final bytes = files.isEmpty ? null : files.single['bytes'] as List<int>;
+            ? await LocalStore.readFile(tx, id)
+            : null;
         if (premium && payload['deleted_at'] != null && bytes == null) {
           payload.remove('has_file');
         }

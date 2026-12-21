@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'local_backup.dart';
@@ -200,13 +201,28 @@ class LocalStore {
         'bytes': bytes,
       }, conflictAlgorithm: ConflictAlgorithm.replace)
       .then((_) {});
-  Future<Uint8List?> cachedFile(int id) async {
-    final rows = await db.query(
-      'files',
-      where: 'document_id=?',
-      whereArgs: [id],
+  Future<Uint8List?> cachedFile(int id) =>
+      db.transaction((tx) => readFile(tx, id));
+
+  static Future<Uint8List?> readFile(Transaction tx, int id) async {
+    final size = await tx.rawQuery(
+      'SELECT length(bytes) AS size FROM files WHERE document_id=?',
+      [id],
     );
-    return rows.isEmpty ? null : rows.first['bytes'] as Uint8List;
+    if (size.isEmpty) return null;
+
+    // Android cannot return a large BLOB in one CursorWindow row.
+    const chunkSize = 512 * 1024;
+    final bytes = Uint8List(size.single['size'] as int);
+    for (var offset = 0; offset < bytes.length; offset += chunkSize) {
+      final length = min(chunkSize, bytes.length - offset);
+      final row = await tx.rawQuery(
+        'SELECT substr(bytes, ?, ?) AS chunk FROM files WHERE document_id=?',
+        [offset + 1, length, id],
+      );
+      bytes.setRange(offset, offset + length, row.single['chunk'] as Uint8List);
+    }
+    return bytes;
   }
 
   Future<String> identity(String entity, int id) async {

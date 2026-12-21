@@ -68,14 +68,18 @@ void main() {
   );
 
   test(
-    'Premium resumes complete snapshot and keeps original local IDs and bytes',
+    'Premium resumes a snapshot with a large original and preserves local IDs',
     () async {
       final store = await LocalStore.open(
         0,
         databasePath: inMemoryDatabasePath,
       );
       addTearDown(store.db.close);
-      final original = Uint8List.fromList(utf8.encode('Hello 😀'));
+      final original = Uint8List(3 * 1024 * 1024 + 17);
+      for (var index = 0; index < original.length; index++) {
+        original[index] = (index ^ (index >> 19)) & 255;
+      }
+      final originalHash = LocalContent.hash(original);
       await store.put('documents', {
         'id': -10,
         'title': 'Local',
@@ -142,8 +146,7 @@ void main() {
                 for (final row in staged)
                   {
                     ...row,
-                    if (row['entity'] == 'documents')
-                      'file_hash': LocalContent.hash(original),
+                    if (row['entity'] == 'documents') 'file_hash': originalHash,
                   },
               ],
             });
@@ -161,15 +164,20 @@ void main() {
             return response({});
           }
           if (path.contains('/files/')) {
+            final start = latin1.decode(req.bodyBytes).indexOf('\r\n\r\n') + 4;
+            expect(start, greaterThan(3));
             expect(
-              utf8.decode(req.bodyBytes, allowMalformed: true),
-              contains('Hello 😀'),
+              LocalContent.hash(
+                Uint8List.sublistView(
+                  req.bodyBytes,
+                  start,
+                  start + original.length,
+                ),
+              ),
+              originalHash,
             );
             fileUploads++;
-            return response({
-              'local_id': uuid,
-              'file_hash': LocalContent.hash(original),
-            });
+            return response({'local_id': uuid, 'file_hash': originalHash});
           }
           final maps = {
             for (final kind in WorkspaceMigrator.entities)

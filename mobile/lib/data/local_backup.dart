@@ -44,9 +44,10 @@ class LocalBackup {
       }
       final archive = Archive();
       final hashes = <String, String>{};
-      for (final row in await tx.query('files')) {
-        final bytes = row['bytes'] as Uint8List;
-        final name = 'files/${row['document_id']}.bin';
+      for (final row in await tx.query('files', columns: ['document_id'])) {
+        final id = row['document_id'] as int;
+        final bytes = (await LocalStore.readFile(tx, id))!;
+        final name = 'files/$id.bin';
         archive.addFile(ArchiveFile(name, bytes.length, bytes));
         hashes[name] = sha256.convert(bytes).toString();
       }
@@ -250,7 +251,7 @@ class LocalBackup {
   Future<void> restore(LocalStore destination) async {
     await destination.db.transaction((tx) async {
       for (final table in [...tables.keys, 'files']) {
-        if ((await tx.query(table, limit: 1)).isNotEmpty) {
+        if ((await tx.rawQuery('SELECT 1 FROM $table LIMIT 1')).isNotEmpty) {
           throw StateError('Restore requires a new, empty workspace.');
         }
       }

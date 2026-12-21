@@ -74,6 +74,11 @@ not a guarantee that every 100 MiB book will fit a low-memory device. Existing
 EPUB expanded archive/entry, MOBI expanded-text and image limits remain in force;
 the workspace ZIP limit stays 256 MiB. No OCR or DRM support is added.
 
+Opening or sharing an original saved in SQLite uses 512 KiB reads within one
+transaction. This also handles previously imported originals larger than the
+Android cursor window. The full original is still assembled in memory for the
+reader or share destination.
+
 No SQL schema, HTTP API, account, network permission, backend or telemetry change
 is introduced. Existing records, originals, UUIDs and code-point locators are not
 rewritten. See [decision 058](../decisions/058-open-local-documents.md) and
